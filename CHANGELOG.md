@@ -1,0 +1,35 @@
+# Changelog
+
+Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
+last. A release that changes the vault file says so, because older versions of the app can't open the new file.
+
+## 0.2.0 - 2026-12-15
+
+**Vault file version 3.** Your vault is upgraded the first time this version saves it. Version 0.1.0 can't open it after
+that.
+
+### Added
+
+- Folders, and your own order for accounts and folders, by dragging or with Alt+Up and Alt+Down.
+- Copying an account's secret key.
+- Service logos, search (Ctrl+F) and the date each account was added.
+- Slide animation between pages.
+- The app's version in Settings.
+
+### Changed
+
+- New dark design, with a round Add button.
+- Accounts keep the order you give them instead of being sorted alphabetically.
+- Backup and restore, and changing the master password, have their own pages.
+
+### Fixed
+
+- Small, dense or closely cropped QR codes were reported as "No QR code was found".
+- Dialogs opened with the keyboard on the close button instead of the first field.
+
+## 0.1.0 - 2026-12-15
+
+Vault file version 2.
+
+First version: TOTP codes in an encrypted vault, adding accounts by screen scan, image or setup key, Google
+Authenticator exports, backup codes, encrypted backups, automatic locking and clipboard clearing.

@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface Code {
@@ -64,6 +65,7 @@ export interface NewAccount {
  * getBackupCodes.
  */
 export const api = {
+  version: getVersion,
   status: () => invoke<{ exists: boolean; unlocked: boolean }>("status"),
   createVault: (password: string) => invoke<void>("create_vault", { password }),
   unlock: (password: string) => invoke<void>("unlock", { password }),

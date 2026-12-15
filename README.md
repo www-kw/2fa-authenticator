@@ -44,6 +44,13 @@ somewhere other than this PC.
 - Someone replacing the vault file with an older copy of itself.
 - Traces in memory that cannot be wiped, such as passwords typed into the WebView or memory paged to disk.
 
+## Releasing a version
+
+1. Change `version` in `src-tauri/Cargo.toml`. It is set nowhere else, and Settings shows it.
+2. Describe the changes in `CHANGELOG.md`.
+3. Run `npm run tauri build -- --no-bundle`, which also updates `Cargo.lock`, then `npm test`.
+4. Commit, then tag the commit: `git tag -a v0.2.0 -m "Version 0.2.0"`.
+
 ## Vault file versions
 
 The app opens files from older versions and upgrades them the next time it saves. Older copies of the app refuse newer

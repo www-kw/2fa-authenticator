@@ -8,9 +8,11 @@ const CLIPBOARD = [10, 20, 30, 60, 120];
 
 export function SettingsPage(props: { onBack: () => void; onBackup: () => void; onPassword: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [version, setVersion] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
+    api.version().then(setVersion, () => {});
     api.getSettings().then(setSettings, (e) => setError(errorText(e)));
   }, []);
 
@@ -84,6 +86,7 @@ export function SettingsPage(props: { onBack: () => void; onBackup: () => void; 
       </div>
 
       <p className="muted footnote">Codes rejected? Check that Windows is set to update its time automatically.</p>
+      {version && <p className="muted footnote">Version {version}</p>}
     </Page>
   );
 }
