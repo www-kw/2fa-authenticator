@@ -210,34 +210,57 @@ pub fn load_image(bytes: &[u8]) -> Result<DynamicImage> {
     reader.decode().map_err(|_| bad())
 }
 
-/// Text of every QR code found. Retries inverted (dark mode), then enlarged.
+/// Brightness below which a pixel counts as black, in the order tried.
+const CUT_OFFS: [u8; 3] = [128, 80, 176];
+/// Larger images are not enlarged, which would take too much memory and time.
+const MAX_ENLARGED_SIDE: u32 = 2560;
+
+/// Text of the QR codes found. Tries harder until one of them is a 2FA code.
 pub fn find_qr_codes(gray: &GrayImage) -> Vec<Zeroizing<String>> {
-    let found = decode(gray);
-    if !found.is_empty() {
-        return found;
+    let (w, h) = gray.dimensions();
+    let mut unrelated = vec![];
+    for scale in [1, 2] {
+        let enlarged;
+        let image = if scale == 1 {
+            gray
+        } else if w.max(h) <= MAX_ENLARGED_SIDE {
+            enlarged = image::imageops::resize(gray, w * scale, h * scale, image::imageops::FilterType::Triangle);
+            &enlarged
+        } else {
+            break;
+        };
+        for cut_off in CUT_OFFS {
+            // Inverted codes are common on dark pages.
+            for inverted in [false, true] {
+                let found = decode(image, Some((cut_off, inverted)));
+                if found.iter().any(|text| is_otp_uri(text)) {
+                    return found;
+                }
+                unrelated.extend(found);
+            }
+        }
     }
-    let mut inverted = gray.clone();
-    image::imageops::invert(&mut inverted);
-    let found = decode(&inverted);
-    if !found.is_empty() || gray.width().max(gray.height()) > 4096 {
-        return found;
-    }
-    let (w, h) = (gray.width() * 2, gray.height() * 2);
-    decode(&image::imageops::resize(gray, w, h, image::imageops::FilterType::Triangle))
+    unrelated.extend(decode(gray, None));
+    unrelated
 }
 
-fn decode(gray: &GrayImage) -> Vec<Zeroizing<String>> {
-    let (w, h) = gray.dimensions();
+/// Without a cut-off, the decoder tells black from white itself. That copes with
+/// uneven light in photos, but often fails on small or dense codes, because it
+/// depends on how wide the whole image is.
+fn decode(gray: &GrayImage, cut_off: Option<(u8, bool)>) -> Vec<Zeroizing<String>> {
+    let (w, h) = (gray.width() as usize, gray.height() as usize);
     if w == 0 || h == 0 {
         return vec![];
     }
-    rqrr::PreparedImage::prepare_from_greyscale(w as usize, h as usize, |x, y| {
-        gray.get_pixel(x as u32, y as u32).0[0]
-    })
-    .detect_grids()
-    .into_iter()
-    .filter_map(|grid| grid.decode().ok().map(|(_, text)| Zeroizing::new(text)))
-    .collect()
+    let pixel = |x, y| gray.as_raw()[y * w + x];
+    let mut image = match cut_off {
+        Some((level, inverted)) => {
+            rqrr::PreparedImage::prepare_from_bitmap(w, h, |x, y| (pixel(x, y) < level) != inverted)
+        }
+        None => rqrr::PreparedImage::prepare_from_greyscale(w, h, pixel),
+    };
+    let grids = image.detect_grids();
+    grids.into_iter().filter_map(|grid| grid.decode().ok().map(|(_, text)| Zeroizing::new(text))).collect()
 }
 
 /// Turns decoded QR texts into accounts, ignoring unrelated codes on screen.
@@ -356,6 +379,38 @@ mod tests {
             let got = accounts_from_codes(&find_qr_codes(&qr(uri, scale, invert))).unwrap();
             assert_eq!(got.accounts[0].issuer, "GitHub", "scale {scale} invert {invert}");
         }
+    }
+
+    /// Like a cropped screenshot: a long link, 3 to 4 pixels per square, soft edges.
+    #[test]
+    fn reads_small_blurry_codes_that_fill_the_image() {
+        let secret = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".repeat(2);
+        let sharp = qr(&format!("otpauth://totp/GitHub:me@example.com?secret={secret}&issuer=GitHub"), 8, false);
+        let (w, h) = (sharp.width() - 300, sharp.height() - 200);
+        let sharp = image::imageops::crop_imm(&sharp, 150, 100, w, h).to_image();
+        for tenths in [25, 28, 33, 36, 40, 45, 50] {
+            let size = w * tenths / 80;
+            let mut small = image::imageops::resize(&sharp, size, size, image::imageops::FilterType::Triangle);
+            let got = accounts_from_codes(&find_qr_codes(&small));
+            assert!(got.is_ok(), "{tenths} tenths of a pixel per square");
+            image::imageops::invert(&mut small);
+            assert!(accounts_from_codes(&find_qr_codes(&small)).is_ok(), "{tenths} tenths, inverted");
+        }
+    }
+
+    /// A 2FA code must be found even when another code on screen is easier to read.
+    #[test]
+    fn unrelated_codes_do_not_hide_a_setup_code() {
+        let mut screen = qr("https://example.com", 5, false);
+        let mut faint = qr("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP", 5, false);
+        // Too light for the first cut-off.
+        faint.pixels_mut().for_each(|p| p.0[0] = if p.0[0] == 0 { 150 } else { 255 });
+        let mut both = GrayImage::from_pixel(screen.width() + faint.width(), faint.height(), image::Luma([255]));
+        image::imageops::replace(&mut both, &screen, 0, 0);
+        image::imageops::replace(&mut both, &faint, screen.width().into(), 0);
+        assert_eq!(accounts_from_codes(&find_qr_codes(&both)).unwrap().accounts[0].issuer, "GitHub");
+        screen.pixels_mut().for_each(|p| p.0[0] = 255);
+        assert!(find_qr_codes(&screen).is_empty());
     }
 
     #[test]
