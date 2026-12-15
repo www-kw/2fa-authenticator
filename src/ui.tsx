@@ -1,7 +1,58 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { errorText } from "./api";
+import { Icon, type IconName } from "./icons";
 
 export const MIN_PASSWORD = 12;
+
+export function IconButton(props: { icon: IconName; label: string; onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      className={`icon ${props.className ?? ""}`}
+      aria-label={props.label}
+      title={props.label}
+      onClick={props.onClick}
+    >
+      <Icon name={props.icon} />
+    </button>
+  );
+}
+
+/** A full-window screen with a back button. Escape also goes back. */
+export function Page(props: { title?: string; onBack: () => void; actions?: ReactNode; children: ReactNode }) {
+  const { title, onBack } = props;
+  const main = useRef<HTMLElement>(null);
+
+  // Before paint, so the page slides in already at its top.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    // Moves keyboard and screen reader users along, unless a field took focus.
+    if (!main.current?.contains(document.activeElement)) main.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Then Escape only closes the dialog or list.
+      if (!document.querySelector("dialog[open], select:open")) onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onBack]);
+
+  return (
+    <>
+      <header className="topbar">
+        <IconButton icon="back" label="Back" onClick={onBack} />
+        {title && <h1>{title}</h1>}
+        <div className="topbar-actions">{props.actions}</div>
+      </header>
+      <main className="page" ref={main} tabIndex={-1} aria-label={title}>
+        {props.children}
+      </main>
+    </>
+  );
+}
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -9,6 +60,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
+    // Opening focuses the close button, and autoFocus has no effect before that.
+    dialog?.querySelector<HTMLInputElement>("form input")?.focus();
     return () => dialog?.close();
   }, []);
   return (
@@ -22,12 +75,44 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     >
       <header className="modal-head">
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="icon" aria-label="Close" onClick={onClose}>
-          ✕
-        </button>
+        <IconButton icon="close" label="Close" onClick={onClose} />
       </header>
       {children}
     </dialog>
+  );
+}
+
+const RADIUS = 20;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
+/** Seconds left as a ring. `RingGradient` must be on the page once. */
+export function Ring({ left, period, done }: { left: number; period: number; done?: boolean }) {
+  return (
+    <span className={left <= 5 && !done ? "ring ending" : "ring"} aria-hidden="true">
+      <svg viewBox="0 0 48 48">
+        <circle className="track" cx="24" cy="24" r={RADIUS} />
+        <circle
+          className="value"
+          cx="24"
+          cy="24"
+          r={RADIUS}
+          strokeDasharray={CIRCUMFERENCE}
+          strokeDashoffset={CIRCUMFERENCE * (1 - left / period)}
+        />
+      </svg>
+      <span>{done ? <Icon name="check" /> : Math.ceil(left)}</span>
+    </span>
+  );
+}
+
+export function RingGradient() {
+  return (
+    <svg className="defs" aria-hidden="true">
+      <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#c4b5ff" />
+        <stop offset="1" stopColor="#6d4df2" />
+      </linearGradient>
+    </svg>
   );
 }
 

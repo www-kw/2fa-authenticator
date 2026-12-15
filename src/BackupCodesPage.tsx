@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, type BackupCode, type Code } from "./api";
-import { ErrorText, Modal, SecretForm } from "./ui";
+import { Icon } from "./icons";
+import { ErrorText, IconButton, Page, SecretForm } from "./ui";
 
-export function BackupCodesDialog(props: { account: Code; onClose: () => void; onChanged: () => void }) {
+export function BackupCodesPage(props: { account: Code; onBack: () => void; onChanged: () => void }) {
   const { id, issuer, label } = props.account;
   const { onChanged } = props;
   const [codes, setCodes] = useState<BackupCode[] | null>(null);
@@ -46,13 +47,14 @@ export function BackupCodesDialog(props: { account: Code; onClose: () => void; o
 
   const hasCodes = codes !== null && codes.length > 0;
   return (
-    <Modal title={`Backup codes for ${issuer || label}`} onClose={props.onClose}>
+    <Page title="Backup codes" onBack={props.onBack}>
       <p className="muted">
-        For signing in when you can't use this app's codes, so <strong>also keep a copy outside this PC</strong>.
+        For signing in to <strong>{issuer || label}</strong> when you can't use this app's codes, so{" "}
+        <strong>also keep a copy outside this PC</strong>.
       </p>
 
       {hasCodes && (
-        <ul className="backup-codes">
+        <ul className="card backup-codes">
           {codes.map(({ code, used }) => (
             <li key={code} className={used ? "used" : undefined}>
               <code>{code}</code>
@@ -65,32 +67,29 @@ export function BackupCodesDialog(props: { account: Code; onClose: () => void; o
                 />
                 Used
               </label>
-              <button type="button" className="link" aria-label={`Copy ${code}`} onClick={() => void copy(code)}>
-                Copy
-              </button>
+              <IconButton icon="copy" label={`Copy ${code}`} onClick={() => void copy(code)} />
               {deleting === code ? (
                 <button
                   type="button"
-                  className="link confirm"
+                  className="confirm"
                   onClick={() => void change(() => api.deleteBackupCode(id, code), "Code deleted.")}
                 >
-                  Confirm
+                  Delete?
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="link danger"
-                  aria-label={`Delete ${code}`}
+                <IconButton
+                  icon="trash"
+                  label={`Delete ${code}`}
                   onClick={() => setDeleting(code)}
-                >
-                  Delete
-                </button>
+                  className="danger"
+                />
               )}
             </li>
           ))}
         </ul>
       )}
       <p role="status" className="status">
+        {status && <Icon name="check" size={18} />}
         {status}
       </p>
       <ErrorText text={error} />
@@ -127,6 +126,6 @@ export function BackupCodesDialog(props: { account: Code; onClose: () => void; o
           )}
         </SecretForm>
       )}
-    </Modal>
+    </Page>
   );
 }

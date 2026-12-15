@@ -16,8 +16,8 @@ use crate::{
     clipboard::CodeClipboard,
     error::{Error, Result},
     import::{self, Imported},
-    otp::{Account, Algorithm, Secret},
-    session::{unix_now, CodeView, ImportResult, ImportView},
+    otp::{unix_now, Account, Algorithm, Secret},
+    session::{ImportResult, ImportView, Layout, VaultView},
     vault::{self, Settings},
     AppState,
 };
@@ -57,8 +57,8 @@ pub fn touch(state: State<'_, AppState>) -> Result<()> {
 }
 
 #[tauri::command(async)]
-pub fn list_codes(state: State<'_, AppState>) -> Result<Vec<CodeView>> {
-    state.session().codes(unix_now())
+pub fn list_codes(state: State<'_, AppState>) -> Result<VaultView> {
+    state.session().view(unix_now())
 }
 
 /// Returns how many seconds until the clipboard is cleared.
@@ -103,6 +103,42 @@ pub fn rename_account(state: State<'_, AppState>, id: String, issuer: String, la
 #[tauri::command(async)]
 pub fn delete_account(state: State<'_, AppState>, id: String) -> Result<()> {
     state.session().delete(&id)
+}
+
+/// Copies the setup key without ever sending it to the interface.
+#[tauri::command(async)]
+pub fn copy_secret(state: State<'_, AppState>, clipboard: State<'_, CodeClipboard>, id: String) -> Result<u32> {
+    let (secret, seconds) = {
+        let mut session = state.session();
+        (session.secret(&id)?, session.settings()?.clipboard_seconds)
+    };
+    clipboard.copy(secret, Duration::from_secs(seconds.into()))?;
+    Ok(seconds)
+}
+
+#[tauri::command(async)]
+pub fn create_folder(state: State<'_, AppState>, name: String) -> Result<()> {
+    state.session().create_folder(&name)
+}
+
+#[tauri::command(async)]
+pub fn rename_folder(state: State<'_, AppState>, id: String, name: String) -> Result<()> {
+    state.session().rename_folder(&id, &name)
+}
+
+#[tauri::command(async)]
+pub fn set_folder_collapsed(state: State<'_, AppState>, id: String, collapsed: bool) -> Result<()> {
+    state.session().set_folder_collapsed(&id, collapsed)
+}
+
+#[tauri::command(async)]
+pub fn delete_folder(state: State<'_, AppState>, id: String) -> Result<()> {
+    state.session().delete_folder(&id)
+}
+
+#[tauri::command(async)]
+pub fn arrange(state: State<'_, AppState>, layout: Layout) -> Result<()> {
+    state.session().arrange(&layout)
 }
 
 /// The one command that returns stored secrets, for the window that shows them.
@@ -252,5 +288,6 @@ pub fn import_backup(window: WebviewWindow, state: State<'_, AppState>, password
     if data.accounts.is_empty() {
         return Err(Error::invalid("That backup contains no accounts."));
     }
-    state.session().stage(Imported { accounts: data.accounts, notes: vec![] }).map(Some)
+    let found = Imported { accounts: data.accounts, folders: data.folders, notes: vec![] };
+    state.session().stage(found).map(Some)
 }

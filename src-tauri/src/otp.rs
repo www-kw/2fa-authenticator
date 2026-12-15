@@ -1,6 +1,9 @@
 //! TOTP (RFC 6238) and the account model.
 
-use std::sync::OnceLock;
+use std::{
+    sync::OnceLock,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use data_encoding::{Encoding, Specification, BASE32_NOPAD};
 use hmac::{Hmac, KeyInit, Mac};
@@ -58,7 +61,7 @@ impl Secret {
         Self::from_bytes(bytes)
     }
 
-    fn to_base32(&self) -> Zeroizing<String> {
+    pub fn to_base32(&self) -> Zeroizing<String> {
         Zeroizing::new(BASE32_NOPAD.encode(&self.0))
     }
 }
@@ -96,6 +99,12 @@ pub struct Account {
     /// Added in file version 2.
     #[serde(default)]
     pub backup_codes: Vec<BackupCode>,
+    /// Unix seconds. Unknown for accounts saved before this field existed.
+    #[serde(default)]
+    pub added_at: Option<u64>,
+    /// Added in file version 3.
+    #[serde(default)]
+    pub folder_id: Option<String>,
 }
 
 const MAX_NAME_CHARS: usize = 200;
@@ -130,7 +139,18 @@ impl Account {
         if !(5..=300).contains(&period) {
             return Err(Error::invalid("The period must be between 5 and 300 seconds."));
         }
-        Ok(Self { id: random_id()?, issuer, label, secret, algorithm, digits, period, backup_codes: vec![] })
+        Ok(Self {
+            id: random_id()?,
+            issuer,
+            label,
+            secret,
+            algorithm,
+            digits,
+            period,
+            backup_codes: vec![],
+            added_at: Some(unix_now()),
+            folder_id: None,
+        })
     }
 
     pub fn code_at(&self, unix_seconds: u64) -> String {
@@ -174,6 +194,10 @@ fn truncate(mac: &[u8], digits: u32) -> String {
     let word = u32::from_be_bytes([mac[offset], mac[offset + 1], mac[offset + 2], mac[offset + 3]]);
     let code = (word & 0x7fff_ffff) % 10u32.pow(digits);
     format!("{code:0width$}", width = digits as usize)
+}
+
+pub fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {

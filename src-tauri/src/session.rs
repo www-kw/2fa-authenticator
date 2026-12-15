@@ -3,26 +3,28 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::{
     backup_codes::{self, BackupCode},
     error::{Error, Result},
     import::Imported,
-    otp::{clean_name, random_id, Account},
-    vault::{self, KdfCost, Settings, VaultData, VaultKey},
+    otp::{clean_name, random_id, Account, Algorithm},
+    vault::{self, Folder, KdfCost, Settings, VaultData, VaultKey},
 };
 
 pub const MIN_PASSWORD_CHARS: usize = 12;
+const MAX_FOLDERS: usize = 100;
 
 struct Unlocked {
     key: VaultKey,
     data: VaultData,
     /// Scanned accounts waiting for the user to confirm them.
-    pending: Vec<Account>,
+    pending: Imported,
     last_activity: Instant,
 }
 
@@ -40,10 +42,71 @@ pub struct CodeView {
     issuer: String,
     label: String,
     code: String,
+    algorithm: Algorithm,
     period: u64,
     expires_at: u64,
     backup_codes: usize,
     backup_codes_unused: usize,
+    added_at: Option<u64>,
+    folder_id: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct VaultView {
+    folders: Vec<Folder>,
+    accounts: Vec<CodeView>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    id: String,
+    folder_id: Option<String>,
+}
+
+/// The complete order of folders and accounts, as shown.
+#[derive(Deserialize)]
+pub struct Layout {
+    folders: Vec<String>,
+    accounts: Vec<Placement>,
+}
+
+/// Puts `items` in the order of `ids`, which must name each one exactly once.
+fn reorder<T>(items: &mut Vec<T>, ids: &[&String], id_of: impl Fn(&T) -> &String) -> Result<()> {
+    let stale = || Error::invalid("The list changed while you were moving things. Try again.");
+    if items.len() != ids.len() {
+        return Err(stale());
+    }
+    let mut sorted = Vec::with_capacity(items.len());
+    for id in ids {
+        let at = items.iter().position(|item| id_of(item) == *id).ok_or_else(stale)?;
+        sorted.push(items.remove(at));
+    }
+    *items = sorted;
+    Ok(())
+}
+
+/// The id of the folder with this name, which is created if needed.
+fn folder_named(folders: &mut Vec<Folder>, name: &str) -> Result<String> {
+    if let Some(found) = folders.iter().find(|f| f.name.to_lowercase() == name.to_lowercase()) {
+        return Ok(found.id.clone());
+    }
+    let folder = Folder { id: random_id()?, name: clean_name(name), collapsed: false };
+    let id = folder.id.clone();
+    folders.push(folder);
+    Ok(id)
+}
+
+fn folder_name(name: &str, others: &[Folder], own_id: Option<&str>) -> Result<String> {
+    let name = clean_name(name);
+    if name.is_empty() {
+        return Err(Error::invalid("Enter a folder name."));
+    }
+    let taken = |f: &Folder| Some(f.id.as_str()) != own_id && f.name.to_lowercase() == name.to_lowercase();
+    if others.iter().any(taken) {
+        return Err(Error::invalid("There is already a folder with that name."));
+    }
+    Ok(name)
 }
 
 #[derive(Serialize)]
@@ -69,10 +132,6 @@ pub struct ImportResult {
 pub struct ImportView {
     accounts: Vec<PendingView>,
     notes: Vec<String>,
-}
-
-pub fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 fn check_password(password: &str) -> Result<()> {
@@ -129,7 +188,7 @@ impl Session {
     }
 
     fn set_unlocked(&mut self, key: VaultKey, data: VaultData) {
-        self.unlocked = Some(Unlocked { key, data, pending: vec![], last_activity: Instant::now() });
+        self.unlocked = Some(Unlocked { key, data, pending: Imported::default(), last_activity: Instant::now() });
     }
 
     /// Returns whether anything was actually locked. Dropping the state wipes it.
@@ -156,24 +215,87 @@ impl Session {
         let state = self.unlocked_mut()?;
         let mut data = state.data.clone();
         let out = edit(&mut data)?;
-        data.accounts.sort_by_cached_key(|a| (a.issuer.to_lowercase(), a.label.to_lowercase()));
         vault::write_atomic(&path, &state.key.seal(&data)?)?;
         state.data = data;
         Ok(out)
     }
 
-    pub fn codes(&self, now: u64) -> Result<Vec<CodeView>> {
+    pub fn view(&self, now: u64) -> Result<VaultView> {
         let view = |a: &Account| CodeView {
             id: a.id.clone(),
             issuer: a.issuer.clone(),
             label: a.label.clone(),
             code: a.code_at(now),
+            algorithm: a.algorithm,
             period: a.period,
             expires_at: a.expires_at(now),
             backup_codes: a.backup_codes.len(),
             backup_codes_unused: a.backup_codes.iter().filter(|c| !c.used).count(),
+            added_at: a.added_at,
+            folder_id: a.folder_id.clone(),
         };
-        Ok(self.unlocked()?.data.accounts.iter().map(view).collect())
+        let data = &self.unlocked()?.data;
+        Ok(VaultView { folders: data.folders.clone(), accounts: data.accounts.iter().map(view).collect() })
+    }
+
+    pub fn create_folder(&mut self, name: &str) -> Result<()> {
+        self.change(|data| {
+            if data.folders.len() >= MAX_FOLDERS {
+                return Err(Error::invalid(format!("You can have up to {MAX_FOLDERS} folders.")));
+            }
+            let name = folder_name(name, &data.folders, None)?;
+            data.folders.push(Folder { id: random_id()?, name, collapsed: false });
+            Ok(())
+        })
+    }
+
+    pub fn rename_folder(&mut self, id: &str, name: &str) -> Result<()> {
+        self.change(|data| {
+            let name = folder_name(name, &data.folders, Some(id))?;
+            data.folders.iter_mut().find(|f| f.id == id).ok_or(Error::NoFolder)?.name = name;
+            Ok(())
+        })
+    }
+
+    pub fn set_folder_collapsed(&mut self, id: &str, collapsed: bool) -> Result<()> {
+        self.change(|data| {
+            data.folders.iter_mut().find(|f| f.id == id).ok_or(Error::NoFolder)?.collapsed = collapsed;
+            Ok(())
+        })
+    }
+
+    /// Removes only the folder. Its accounts stay, outside any folder.
+    pub fn delete_folder(&mut self, id: &str) -> Result<()> {
+        self.change(|data| {
+            let at = data.folders.iter().position(|f| f.id == id).ok_or(Error::NoFolder)?;
+            data.folders.remove(at);
+            for account in data.accounts.iter_mut().filter(|a| a.folder_id.as_deref() == Some(id)) {
+                account.folder_id = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Saves a new order. Refuses anything that is not a rearrangement of what is
+    /// there, so a mistake here can never lose an account.
+    pub fn arrange(&mut self, layout: &Layout) -> Result<()> {
+        self.change(|data| {
+            reorder(&mut data.folders, &layout.folders.iter().collect::<Vec<_>>(), |f| &f.id)?;
+            reorder(&mut data.accounts, &layout.accounts.iter().map(|p| &p.id).collect::<Vec<_>>(), |a| &a.id)?;
+            for (account, placement) in data.accounts.iter_mut().zip(&layout.accounts) {
+                if placement.folder_id.as_ref().is_some_and(|id| !data.folders.iter().any(|f| f.id == *id)) {
+                    return Err(Error::NoFolder);
+                }
+                account.folder_id.clone_from(&placement.folder_id);
+            }
+            Ok(())
+        })
+    }
+
+    /// The setup key as text, for the clipboard only.
+    pub fn secret(&mut self, id: &str) -> Result<Zeroizing<String>> {
+        let state = self.unlocked_mut()?;
+        state.data.accounts.iter().find(|a| a.id == id).map(|a| a.secret.to_base32()).ok_or(Error::NotFound)
     }
 
     pub fn code(&mut self, id: &str, now: u64) -> Result<String> {
@@ -280,14 +402,15 @@ impl Session {
                 }
             })
             .collect();
-        state.pending = pending;
+        state.pending = Imported { accounts: pending, folders: imported.folders, notes: vec![] };
         Ok(ImportView { accounts, notes: imported.notes })
     }
 
     pub fn confirm_import(&mut self, selected: &[usize]) -> Result<ImportResult> {
         let state = self.unlocked_mut()?;
         let chosen: Vec<Account> =
-            state.pending.iter().enumerate().filter(|(i, _)| selected.contains(i)).map(|(_, a)| a.clone()).collect();
+            state.pending.accounts.iter().enumerate().filter(|(i, _)| selected.contains(i)).map(|(_, a)| a.clone()).collect();
+        let folders = state.pending.folders.clone();
         let result = self.change(|data| {
             let mut result = ImportResult { added: 0, updated: 0 };
             for mut account in chosen {
@@ -299,6 +422,11 @@ impl Session {
                 }
                 // A restored backup can carry an id that is already in use.
                 account.id = random_id()?;
+                // Folder ids differ between vaults, so match on the name.
+                account.folder_id = match folders.iter().find(|f| Some(&f.id) == account.folder_id.as_ref()) {
+                    Some(wanted) => Some(folder_named(&mut data.folders, &wanted.name)?),
+                    None => None,
+                };
                 data.accounts.push(account);
                 result.added += 1;
             }
@@ -310,7 +438,7 @@ impl Session {
 
     pub fn cancel_import(&mut self) {
         if let Some(state) = self.unlocked.as_mut() {
-            state.pending.clear();
+            state.pending = Imported::default();
         }
     }
 
@@ -364,7 +492,7 @@ mod tests {
     use super::*;
     use crate::{
         import::parse_uri,
-        otp::{Algorithm, Secret},
+        otp::Secret,
     };
 
     const PW: &str = "a long test password";
@@ -387,13 +515,13 @@ mod tests {
         s.add(account("Zed", b"key-one")).unwrap();
         s.add(account("alpha", b"key-two")).unwrap();
         assert!(s.lock());
-        assert!(matches!(s.codes(0), Err(Error::Locked)));
+        assert!(matches!(s.view(0), Err(Error::Locked)));
         assert!(matches!(s.unlock("not the password"), Err(Error::Decrypt)));
         assert!(!s.is_unlocked());
         let mut s = session(&dir);
         s.unlock(PW).unwrap();
-        let names: Vec<_> = s.codes(0).unwrap().into_iter().map(|c| c.issuer).collect();
-        assert_eq!(names, ["alpha", "Zed"]);
+        let names: Vec<_> = s.view(0).unwrap().accounts.into_iter().map(|c| c.issuer).collect();
+        assert_eq!(names, ["Zed", "alpha"], "accounts keep the order they were added in");
     }
 
     #[test]
@@ -445,7 +573,7 @@ mod tests {
         s.lock();
         assert!(s.unlock(PW).is_err());
         s.unlock("another password").unwrap();
-        assert_eq!(s.codes(0).unwrap().len(), 1);
+        assert_eq!(s.view(0).unwrap().accounts.len(), 1);
     }
 
     #[test]
@@ -462,10 +590,10 @@ mod tests {
         b.create("a different password").unwrap();
         b.add(account("shared", b"k1")).unwrap();
         let (_, data) = vault::open(&backup, "the backup password").unwrap();
-        let view = b.stage(Imported { accounts: data.accounts, notes: vec![] }).unwrap();
+        let view = b.stage(Imported { accounts: data.accounts, ..Default::default() }).unwrap();
         assert_eq!(view.accounts.iter().filter(|p| p.duplicate).count(), 1);
         assert_eq!(b.confirm_import(&[0, 1]).unwrap(), ImportResult { added: 1, updated: 0 });
-        assert_eq!(b.codes(59).unwrap().len(), 2);
+        assert_eq!(b.view(59).unwrap().accounts.len(), 2);
     }
 
     #[test]
@@ -476,9 +604,9 @@ mod tests {
         let uri = "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP";
         let staged = serde_json::to_string(&s.stage(parse_uri(uri).unwrap()).unwrap()).unwrap();
         s.confirm_import(&[0]).unwrap();
-        let id = s.codes(0).unwrap()[0].id.clone();
+        let id = s.view(0).unwrap().accounts[0].id.clone();
         s.add_backup_codes(&id, &backup_codes::parse("rescue-1234").unwrap(), false).unwrap();
-        let codes = serde_json::to_string(&s.codes(0).unwrap()).unwrap();
+        let codes = serde_json::to_string(&s.view(0).unwrap()).unwrap();
         assert!(codes.contains("\"backupCodes\":1"));
         for json in [staged, codes] {
             assert!(json.contains("GitHub") && !json.contains("JBSWY3DP") && !json.contains("secret"));
@@ -492,7 +620,7 @@ mod tests {
         let mut s = session(&dir);
         s.create(PW).unwrap();
         s.add(account("a", b"k")).unwrap();
-        let id = s.codes(0).unwrap()[0].id.clone();
+        let id = s.view(0).unwrap().accounts[0].id.clone();
         s.add_backup_codes(&id, &backup_codes::parse("one\ntwo").unwrap(), false).unwrap();
         s.set_backup_code_used(&id, "one", true).unwrap();
         s.lock();
@@ -501,7 +629,7 @@ mod tests {
 
         let saved = s.backup_codes(&id).unwrap();
         assert!(saved.len() == 2 && saved[0].used && !saved[1].used);
-        let view = &s.codes(0).unwrap()[0];
+        let view = &s.view(0).unwrap().accounts[0];
         assert_eq!((view.backup_codes, view.backup_codes_unused), (2, 1));
         assert!(s.add_backup_codes(&id, &backup_codes::parse("two").unwrap(), false).is_err());
         assert!(s.delete_backup_code(&id, "missing").is_err());
@@ -513,6 +641,109 @@ mod tests {
         assert!(saved.len() == 1 && saved[0].code.as_str() == "new");
     }
 
+    fn order(s: &Session) -> Vec<(String, Option<String>)> {
+        let view = s.view(0).unwrap();
+        let name_of = |id: &String| view.folders.iter().find(|f| f.id == *id).unwrap().name.clone();
+        view.accounts.iter().map(|a| (a.issuer.clone(), a.folder_id.as_ref().map(name_of))).collect()
+    }
+
+    #[test]
+    fn folders_and_order_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        for name in ["a", "b", "c"] {
+            s.add(account(name, name.as_bytes())).unwrap();
+        }
+        s.create_folder("Work").unwrap();
+        s.create_folder("Home").unwrap();
+        assert!(s.create_folder(" work ").is_err() && s.create_folder("  ").is_err());
+
+        let view = s.view(0).unwrap();
+        let ids: Vec<_> = view.accounts.iter().map(|a| a.id.clone()).collect();
+        let (work, home) = (view.folders[0].id.clone(), view.folders[1].id.clone());
+        let place = |at: usize, folder: Option<&String>| Placement { id: ids[at].clone(), folder_id: folder.cloned() };
+        let folders = vec![home.clone(), work.clone()];
+        s.arrange(&Layout { folders, accounts: vec![place(2, Some(&work)), place(0, None), place(1, Some(&work))] })
+            .unwrap();
+        s.set_folder_collapsed(&work, true).unwrap();
+        s.lock();
+        s.unlock(PW).unwrap();
+
+        let pair = |a: &str, f: Option<&str>| (a.to_string(), f.map(String::from));
+        assert_eq!(order(&s), [pair("c", Some("Work")), pair("a", None), pair("b", Some("Work"))]);
+        let view = s.view(0).unwrap();
+        assert_eq!(view.folders.iter().map(|f| (f.name.as_str(), f.collapsed)).collect::<Vec<_>>(), [("Home", false), ("Work", true)]);
+
+        s.rename_folder(&work, "WORK").unwrap();
+        assert!(s.rename_folder(&work, "home").is_err());
+        s.delete_folder(&work).unwrap();
+        assert_eq!(order(&s), [pair("c", None), pair("a", None), pair("b", None)]);
+    }
+
+    /// A wrong layout from the interface must never lose or duplicate an account.
+    #[test]
+    fn bad_layouts_are_refused_and_change_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        s.add(account("a", b"a")).unwrap();
+        s.add(account("b", b"b")).unwrap();
+        let ids: Vec<_> = s.view(0).unwrap().accounts.iter().map(|a| a.id.clone()).collect();
+        let place = |id: &str, folder: Option<&str>| Placement { id: id.into(), folder_id: folder.map(String::from) };
+        for accounts in [
+            vec![],
+            vec![place(&ids[0], None)],
+            vec![place(&ids[0], None), place(&ids[0], None)],
+            vec![place(&ids[0], None), place("unknown", None)],
+            vec![place(&ids[1], None), place(&ids[0], Some("no such folder"))],
+        ] {
+            assert!(s.arrange(&Layout { folders: vec![], accounts }).is_err());
+        }
+        assert!(s.arrange(&Layout { folders: vec!["x".into()], accounts: vec![] }).is_err());
+        let after: Vec<_> = s.view(0).unwrap().accounts.iter().map(|a| a.id.clone()).collect();
+        assert_eq!(after, ids);
+    }
+
+    #[test]
+    fn restore_puts_accounts_back_in_folders_by_name() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = session(&one);
+        a.create(PW).unwrap();
+        for name in ["x", "y"] {
+            a.add(account(name, name.as_bytes())).unwrap();
+        }
+        a.create_folder("Work").unwrap();
+        a.create_folder("New").unwrap();
+        let view = a.view(0).unwrap();
+        let accounts = (0..2)
+            .map(|i| Placement { id: view.accounts[i].id.clone(), folder_id: Some(view.folders[i].id.clone()) })
+            .collect();
+        a.arrange(&Layout { folders: view.folders.iter().map(|f| f.id.clone()).collect(), accounts }).unwrap();
+        let (_, data) = vault::open(&a.export("the backup password").unwrap(), "the backup password").unwrap();
+
+        let mut b = session(&two);
+        b.create(PW).unwrap();
+        b.create_folder("work").unwrap();
+        b.stage(Imported { accounts: data.accounts, folders: data.folders, ..Default::default() }).unwrap();
+        b.confirm_import(&[0, 1]).unwrap();
+        assert_eq!(order(&b), [("x".into(), Some("work".into())), ("y".into(), Some("New".into()))]);
+        assert_eq!(b.view(0).unwrap().folders.len(), 2);
+    }
+
+    #[test]
+    fn secret_can_be_copied_but_only_while_unlocked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        s.stage(parse_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP").unwrap()).unwrap();
+        s.confirm_import(&[0]).unwrap();
+        let id = s.view(0).unwrap().accounts[0].id.clone();
+        assert_eq!(s.secret(&id).unwrap().as_str(), "JBSWY3DPEHPK3PXP");
+        s.lock();
+        assert!(matches!(s.secret(&id), Err(Error::Locked)));
+    }
+
     /// Restoring must not quietly skip backup codes for an account already here.
     #[test]
     fn restore_offers_backup_codes_missing_from_an_existing_account() {
@@ -520,23 +751,23 @@ mod tests {
         let mut a = session(&one);
         a.create(PW).unwrap();
         a.add(account("shared", b"k1")).unwrap();
-        let id = a.codes(0).unwrap()[0].id.clone();
+        let id = a.view(0).unwrap().accounts[0].id.clone();
         a.add_backup_codes(&id, &backup_codes::parse("x1\nx2").unwrap(), false).unwrap();
         let (_, data) = vault::open(&a.export("the backup password").unwrap(), "the backup password").unwrap();
 
         let mut b = session(&two);
         b.create(PW).unwrap();
         b.add(account("shared", b"k1")).unwrap();
-        let id = b.codes(0).unwrap()[0].id.clone();
+        let id = b.view(0).unwrap().accounts[0].id.clone();
         b.add_backup_codes(&id, &backup_codes::parse("x1").unwrap(), false).unwrap();
         b.set_backup_code_used(&id, "x1", true).unwrap();
 
-        let view = b.stage(Imported { accounts: data.accounts.clone(), notes: vec![] }).unwrap();
+        let view = b.stage(Imported { accounts: data.accounts.clone(), ..Default::default() }).unwrap();
         assert!(view.accounts[0].duplicate && view.accounts[0].new_backup_codes == 1);
         assert_eq!(b.confirm_import(&[0]).unwrap(), ImportResult { added: 0, updated: 1 });
         let saved = b.backup_codes(&id).unwrap();
         assert!(saved.len() == 2 && saved[0].used && !saved[1].used);
-        let view = b.stage(Imported { accounts: data.accounts, notes: vec![] }).unwrap();
+        let view = b.stage(Imported { accounts: data.accounts, ..Default::default() }).unwrap();
         assert_eq!(view.accounts[0].new_backup_codes, 0);
     }
 
@@ -550,6 +781,6 @@ mod tests {
         std::fs::create_dir(&s.path).unwrap();
         std::fs::write(s.path.join("x"), b"x").unwrap();
         assert!(s.add(account("a", b"k")).is_err());
-        assert_eq!(s.codes(0).unwrap().len(), 0);
+        assert_eq!(s.view(0).unwrap().accounts.len(), 0);
     }
 }

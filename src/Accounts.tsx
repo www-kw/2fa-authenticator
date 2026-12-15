@@ -1,27 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AddDialog, ReviewImport } from "./AddDialog";
-import { api, errorText, type Code, type ImportPreview } from "./api";
-import { BackupCodesDialog } from "./BackupCodesDialog";
-import { SettingsDialog } from "./SettingsDialog";
-import { Field, Modal, SecretForm } from "./ui";
+import { AccountPage } from "./AccountPage";
+import { AddPage, ReviewImport, SetupKeyPage } from "./AddPage";
+import { api, errorText, type Code, type Folder, type ImportPreview, type Layout, type Listing } from "./api";
+import { BackupCodesPage } from "./BackupCodesPage";
+import { BackupPage } from "./BackupPage";
+import { Home } from "./Home";
+import { layoutOf, placeAccount } from "./layout";
+import { PasswordPage } from "./PasswordPage";
+import { SettingsPage } from "./SettingsPage";
+import { slide } from "./slide";
+import { RingGradient } from "./ui";
 
-type Open =
-  | { kind: "add" | "settings" }
-  | { kind: "review"; preview: ImportPreview }
-  | { kind: "edit" | "delete" | "backupCodes"; account: Code };
+type View =
+  | { name: "home" | "add" | "key" | "settings" | "backup" | "password" }
+  | { name: "account" | "backupCodes"; id: string };
 
 const TOUCH_EVERY_MS = 10_000;
 
 export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
-  const [codes, setCodes] = useState<Code[] | null>(null);
+  const [listing, setListing] = useState<Listing | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const [search, setSearch] = useState("");
-  const [open, setOpen] = useState<Open | null>(null);
+  const [view, setView] = useState<View>({ name: "home" });
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [search, setSearch] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const [copiedId, setCopiedId] = useState("");
+  const homeScroll = useRef(0);
 
   const reload = useCallback(async () => {
     try {
-      setCodes(await api.listCodes());
+      setListing(await api.listCodes());
     } catch {
       // The only way listing fails is that the vault is locked.
       await onLocked();
@@ -31,7 +39,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   useEffect(() => void reload(), [reload]);
 
   // Fetch new codes as soon as any shown code expires.
-  const nextExpiry = codes?.length ? Math.min(...codes.map((c) => c.expiresAt)) : null;
+  const nextExpiry = listing?.accounts.length ? Math.min(...listing.accounts.map((c) => c.expiresAt)) : null;
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() / 1000), 250);
     return () => clearInterval(timer);
@@ -60,183 +68,132 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const close = () => setOpen(null);
+  useEffect(() => {
+    if (!copiedId) return;
+    const timer = setTimeout(() => setCopiedId(""), 1800);
+    return () => clearTimeout(timer);
+  }, [copiedId]);
+
+  const open = (next: View) => slide("forward", () => setView(next));
+  const back = (next: View) => slide("back", () => setView(next));
+  const goHome = () => back({ name: "home" });
+  const goSettings = () => back({ name: "settings" });
+
   const done = (message: string) => {
-    close();
+    slide("back", () => {
+      setPreview(null);
+      setView({ name: "home" });
+      setToast(message);
+    });
+    void reload();
+  };
+  const saved = (message: string) => {
     setToast(message);
     void reload();
   };
 
+  async function copySecret(id: string) {
+    try {
+      const seconds = await api.copySecret(id);
+      setToast(`Secret key copied. Clears in ${seconds} seconds.`);
+    } catch (e) {
+      setToast(errorText(e));
+    }
+  }
+
+  async function arrange(layout: Layout) {
+    try {
+      await api.arrange(layout);
+    } catch (e) {
+      setToast(errorText(e));
+    }
+    await reload();
+  }
+
+  async function toggleFolder({ id, collapsed }: Folder) {
+    const flip = (f: Folder) => (f.id === id ? { ...f, collapsed: !collapsed } : f);
+    setListing((now) => now && { ...now, folders: now.folders.map(flip) });
+    try {
+      await api.setFolderCollapsed(id, !collapsed);
+    } catch (e) {
+      setToast(errorText(e));
+      await reload();
+    }
+  }
+
   async function copy(account: Code) {
     try {
       const seconds = await api.copyCode(account.id);
+      setCopiedId(account.id);
       setToast(`Code copied. Clears in ${seconds} seconds.`);
     } catch (e) {
       setToast(errorText(e));
     }
   }
 
-  const query = search.trim().toLowerCase();
-  const shown = codes?.filter((c) => `${c.issuer} ${c.label}`.toLowerCase().includes(query)) ?? [];
-
+  const account = "id" in view ? listing?.accounts.find((c) => c.id === view.id) : undefined;
   return (
     <>
-      <header className="bar">
-        <input
-          type="search"
-          aria-label="Search accounts"
-          placeholder="Search"
-          autoComplete="off"
-          spellCheck={false}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+      <RingGradient />
+      {view.name === "home" && (
+        <Home
+          listing={listing}
+          now={now}
+          search={search}
+          copiedId={copiedId}
+          scroll={homeScroll}
+          onSearch={setSearch}
+          onCopy={(a) => void copy(a)}
+          onOpen={({ id }) => open({ name: "account", id })}
+          onAdd={() => open({ name: "add" })}
+          onSettings={() => open({ name: "settings" })}
+          onArrange={arrange}
+          onToggleFolder={(folder) => void toggleFolder(folder)}
+          onFoldersChanged={saved}
         />
-        <button className="primary" onClick={() => setOpen({ kind: "add" })}>
-          Add
-        </button>
-        <button onClick={() => setOpen({ kind: "settings" })}>Settings</button>
-        <button onClick={() => void api.lock()}>Lock</button>
-      </header>
+      )}
+      {view.name === "add" && (
+        <AddPage onBack={goHome} onEnterKey={() => open({ name: "key" })} onReview={setPreview} />
+      )}
+      {view.name === "key" && <SetupKeyPage onBack={() => back({ name: "add" })} onAdded={done} onReview={setPreview} />}
+      {view.name === "settings" && (
+        <SettingsPage
+          onBack={goHome}
+          onBackup={() => open({ name: "backup" })}
+          onPassword={() => open({ name: "password" })}
+        />
+      )}
+      {view.name === "backup" && <BackupPage onBack={goSettings} onDone={done} onReview={setPreview} />}
+      {view.name === "password" && <PasswordPage onBack={goSettings} onDone={done} />}
+      {view.name === "account" && account && (
+        <AccountPage
+          account={account}
+          folders={listing?.folders ?? []}
+          now={now}
+          copied={copiedId === account.id}
+          onBack={goHome}
+          onCopy={() => void copy(account)}
+          onCopySecret={() => void copySecret(account.id)}
+          onBackupCodes={() => open({ name: "backupCodes", id: account.id })}
+          onFolder={(folderId) => {
+            if (listing) void arrange(placeAccount(layoutOf(listing), account.id, folderId, Infinity));
+          }}
+          onSaved={saved}
+          onDeleted={done}
+        />
+      )}
+      {view.name === "backupCodes" && account && (
+        <BackupCodesPage
+          account={account}
+          onBack={() => back({ name: "account", id: account.id })}
+          onChanged={() => void reload()}
+        />
+      )}
 
-      <main>
-        {codes?.length === 0 && (
-          <div className="empty">
-            <h1>No accounts yet</h1>
-            <p className="muted">Open a site's 2FA setup page, then choose Add to scan its QR code from your screen.</p>
-          </div>
-        )}
-        {codes && codes.length > 0 && shown.length === 0 && <p className="empty muted">No matches.</p>}
-        <ul className="codes">
-          {shown.map((account) => (
-            <Row
-              key={account.id}
-              account={account}
-              now={now}
-              onCopy={() => void copy(account)}
-              onBackupCodes={() => setOpen({ kind: "backupCodes", account })}
-              onEdit={() => setOpen({ kind: "edit", account })}
-              onDelete={() => setOpen({ kind: "delete", account })}
-            />
-          ))}
-        </ul>
-      </main>
-
-      <div className="toast" role="status" hidden={!toast}>
+      {preview && <ReviewImport preview={preview} onClose={() => setPreview(null)} onDone={done} />}
+      <div className={view.name === "home" ? "toast beside-fab" : "toast"} role="status" hidden={!toast}>
         {toast}
       </div>
-
-      {open?.kind === "add" && (
-        <AddDialog onClose={close} onAdded={done} onReview={(preview) => setOpen({ kind: "review", preview })} />
-      )}
-      {open?.kind === "review" && <ReviewImport preview={open.preview} onClose={close} onDone={done} />}
-      {open?.kind === "settings" && (
-        <SettingsDialog
-          onClose={close}
-          onDone={done}
-          onReview={(preview) => setOpen({ kind: "review", preview })}
-        />
-      )}
-      {open?.kind === "backupCodes" && (
-        <BackupCodesDialog account={open.account} onClose={close} onChanged={() => void reload()} />
-      )}
-      {open?.kind === "edit" && <EditDialog account={open.account} onClose={close} onDone={done} />}
-      {open?.kind === "delete" && <DeleteDialog account={open.account} onClose={close} onDone={done} />}
     </>
-  );
-}
-
-const nameOf = (a: Code) => a.issuer || a.label;
-
-function spaced(code: string) {
-  const middle = Math.ceil(code.length / 2);
-  return `${code.slice(0, middle)} ${code.slice(middle)}`;
-}
-
-function Row(props: {
-  account: Code;
-  now: number;
-  onCopy: () => void;
-  onBackupCodes: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const { account, now } = props;
-  const left = Math.max(0, Math.min(account.period, account.expiresAt - now));
-  const name = nameOf(account);
-  return (
-    <li className={left <= 5 ? "ending" : undefined}>
-      <button className="code" onClick={props.onCopy} aria-label={`Copy code for ${name} ${account.label}`}>
-        <span className="name">{name}</span>
-        {account.issuer && account.label && <span className="label">{account.label}</span>}
-        <span className="digits">{spaced(account.code)}</span>
-        <progress max={account.period} value={left} aria-hidden="true" />
-      </button>
-      <div className="side">
-        <span className="left">{Math.ceil(left)}s</span>
-        <button className="link" onClick={props.onBackupCodes} aria-label={`Backup codes for ${name}`}>
-          Backup codes{account.backupCodes > 0 && ` (${account.backupCodesUnused} left)`}
-        </button>
-        <button className="link" onClick={props.onEdit} aria-label={`Rename ${name}`}>
-          Rename
-        </button>
-        <button className="link danger" onClick={props.onDelete} aria-label={`Delete ${name}`}>
-          Delete
-        </button>
-      </div>
-    </li>
-  );
-}
-
-type DialogProps = { account: Code; onClose: () => void; onDone: (message: string) => void };
-
-function EditDialog({ account, onClose, onDone }: DialogProps) {
-  return (
-    <Modal title="Rename account" onClose={onClose}>
-      <SecretForm
-        submit="Save"
-        onSubmit={async (read) => {
-          await api.renameAccount(account.id, read("issuer"), read("label"));
-          onDone("Saved.");
-        }}
-      >
-        <Field label="Service" name="issuer" defaultValue={account.issuer} autoFocus />
-        <Field label="Account" name="label" defaultValue={account.label} />
-      </SecretForm>
-    </Modal>
-  );
-}
-
-function DeleteDialog({ account, onClose, onDone }: DialogProps) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function remove() {
-    setBusy(true);
-    try {
-      await api.deleteAccount(account.id);
-      onDone("Account deleted.");
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal title={`Delete ${nameOf(account)}?`} onClose={onClose}>
-      <p>
-        {account.backupCodes > 0 ? "Its key and backup codes are" : "Its key is"} removed from this app for good, and 2FA
-        stays on at the service.{" "}
-        <strong>Turn 2FA off there first, or you could be locked out.</strong>
-      </p>
-      <p className="error" role="alert">
-        {error}
-      </p>
-      <div className="actions">
-        <button onClick={onClose} autoFocus>
-          Cancel
-        </button>
-        <button className="destroy" onClick={() => void remove()} disabled={busy}>
-          Delete
-        </button>
-      </div>
-    </Modal>
   );
 }

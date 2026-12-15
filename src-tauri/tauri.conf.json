@@ -20,6 +20,8 @@
         "minWidth": 360,
         "minHeight": 480,
         "center": true,
+        "theme": "Dark",
+        "backgroundColor": "#0b0a14",
         "contentProtected": true,
         "incognito": true
       }

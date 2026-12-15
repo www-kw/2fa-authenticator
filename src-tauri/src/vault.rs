@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! magic     8  "2FAVAULT"
-//! version   1  2 (1 is still readable)
+//! version   1  3 (1 and 2 are still readable)
 //! m_cost    4  Argon2id memory in KiB, little endian
 //! t_cost    4  Argon2id passes
 //! p_cost    4  Argon2id lanes
@@ -11,8 +11,9 @@
 //! body      n  XChaCha20-Poly1305(JSON), with every byte above as AAD
 //! ```
 //!
-//! Version 2 added backup codes. The layout is the same, but older copies of the
-//! app would drop the codes when saving, so it has to refuse these files.
+//! Version 2 added backup codes, and version 3 folders and manual order. The
+//! layout is the same, but older copies of the app would drop what they do not
+//! know when saving, so they have to refuse newer files.
 
 use std::{fs, io::Write, path::Path};
 
@@ -30,7 +31,7 @@ use crate::{
 };
 
 const MAGIC: &[u8; 8] = b"2FAVAULT";
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 const OLDEST_READABLE_VERSION: u8 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
@@ -79,10 +80,21 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
+/// Folders and accounts are kept in the order they are shown.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct VaultData {
     #[serde(default)]
     pub settings: Settings,
+    #[serde(default)]
+    pub folders: Vec<Folder>,
     pub accounts: Vec<Account>,
 }
 
@@ -208,20 +220,33 @@ mod tests {
     const VERSION_1_FILE: &str = "MkZBVkFVTFQBQAAAAAEAAAABAAAAofKhmSQ5pwi9W3nENOb8CH9BxS9+12EEdeRgsfGkLdPp2FsA4LhgdP5j+AqE229VnU2gl3fOUjfsTWZf2CAtTVHTQRaU1TWG49gRAZkSPYo6wMc5AXQv9y0ZkN77xVr+HoXqh5ue4cDuRgih1o8XUSgKbnXXUdixHq+s0iT7AJPVmJqtILWsLhi2nUrOgCAXHtb+8K4iFJPle92bsaQAPiHeQMRXttfFVHBwoQk9lI2+A/M9ENHtg13V2giUIFWZFAC8XAf0qrPHTMuvlRPEpNaZ3I/qElMrbYHf/vmX+dIu7pJrOb0y1ncL/0uDnZkuCFj8pgvWDiowTrZ6aNFJOImBdFDsmQXFq7TiSA==";
 
     #[test]
-    fn version_1_files_still_open_and_are_saved_as_version_2() {
+    fn version_1_files_still_open_and_are_upgraded_on_save() {
         let file = data_encoding::BASE64.decode(VERSION_1_FILE.as_bytes()).unwrap();
         assert_eq!(file[8], 1);
         let (key, data) = open(&file, "correct horse").unwrap();
         assert_eq!(data.accounts[0].issuer, "GitHub");
-        assert!(data.accounts[0].backup_codes.is_empty());
+        assert!(data.accounts[0].backup_codes.is_empty() && data.accounts[0].added_at.is_none());
         let saved = key.seal(&data).unwrap();
-        assert_eq!(saved[8], 2);
+        assert_eq!(saved[8], VERSION);
         assert_eq!(open(&saved, "correct horse").unwrap().1.accounts.len(), 1);
+    }
+
+    /// Written by the app before folders existed.
+    const VERSION_2_FILE: &str = "MkZBVkFVTFQCQAAAAAEAAAABAAAANILUMTNNKL4XprSelkSKW/RaSrorRsSao/QMoSTEdi6XkebkNvkY9CB2U7JxhDltpowKicBKCvhACJ2xJxNac5uHUImNWePN3JRKy50/Y+WtC1NSmjieLPKuKWhImz72q/j0X1MleYvB5waJWh6r8aT+hyQ56HOwQ6qOfX6+9tOTy+kaiDdnADddy9V1t2vsTeK5+Qfj+GL1PgBMPJ1HQprNFYPIisY1sdnFwPpgGUkI7+ZY0XphlGsafoR2cjyWY/HtpBQu86XQqGPuUZQl1QqPy/2u0tjuBMwnVc0T7LOtuCKLfw8iQki/fGuBiWrVihdI6DgspfUQaD+fFpZfbRi47zy+QFW5hF2sgmgAdkzg1CADgNh09UfYHYSrxFBKdG3lGwPp7LbRhAYAGU/uCfgpTpgLzsrOK8A3dpE6yr+oCwVAlPNYCfuo/BPlSfixi82MeTzJvcZ8DtLcWm1EHZHpwTNhKy68mVkd";
+
+    #[test]
+    fn version_2_files_still_open_with_their_backup_codes() {
+        let file = data_encoding::BASE64.decode(VERSION_2_FILE.as_bytes()).unwrap();
+        assert_eq!(file[8], 2);
+        let (_, data) = open(&file, "correct horse").unwrap();
+        let account = &data.accounts[0];
+        assert_eq!((account.issuer.as_str(), account.backup_codes.len()), ("GitHub", 2));
+        assert!(account.added_at.is_some() && account.folder_id.is_none() && data.folders.is_empty());
     }
 
     #[test]
     fn other_versions_are_refused() {
-        for version in [0, 3, 255] {
+        for version in [0, VERSION + 1, 255] {
             let mut file = sealed();
             file[8] = version;
             assert!(matches!(open(&file, "correct horse"), Err(Error::Version)));

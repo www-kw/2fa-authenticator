@@ -9,11 +9,14 @@ use zeroize::Zeroizing;
 use crate::{
     error::{Error, Result},
     otp::{Account, Algorithm, Secret},
+    vault::Folder,
 };
 
 #[derive(Default, Debug)]
 pub struct Imported {
     pub accounts: Vec<Account>,
+    /// Only a backup has these.
+    pub folders: Vec<Folder>,
     pub notes: Vec<String>,
 }
 
@@ -26,7 +29,7 @@ pub fn is_otp_uri(text: &str) -> bool {
 pub fn parse_uri(text: &str) -> Result<Imported> {
     let url = Url::parse(text.trim()).map_err(|_| Error::invalid("That setup link is not valid."))?;
     match url.scheme() {
-        "otpauth" => parse_otpauth(&url).map(|a| Imported { accounts: vec![a], notes: vec![] }),
+        "otpauth" => parse_otpauth(&url).map(|a| Imported { accounts: vec![a], ..Default::default() }),
         "otpauth-migration" => parse_migration(&url),
         _ => Err(Error::invalid("That is not a 2FA setup code.")),
     }

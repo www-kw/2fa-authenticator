@@ -2,6 +2,8 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import { Accounts } from "./Accounts";
 import { api, errorText } from "./api";
+import { AppMark } from "./icons";
+import { slide } from "./slide";
 import { checkNewPassword, ErrorText, Field, SecretForm } from "./ui";
 
 type Screen = "loading" | "create" | "locked" | "open";
@@ -13,7 +15,10 @@ export function App() {
   const refresh = useCallback(async () => {
     try {
       const { exists, unlocked } = await api.status();
-      setScreen(unlocked ? "open" : exists ? "locked" : "create");
+      const next = unlocked ? "open" : exists ? "locked" : "create";
+      // Locking is never animated, because that would keep codes on screen longer.
+      if (next === "open") slide("forward", () => setScreen(next));
+      else setScreen(next);
     } catch (e) {
       setError(errorText(e));
     }
@@ -29,7 +34,7 @@ export function App() {
   if (screen === "open") return <Accounts onLocked={refresh} />;
   return (
     <main className="gate">
-      <Shield />
+      <AppMark />
       {screen === "create" ? <Create onDone={refresh} /> : <Unlock onDone={refresh} />}
     </main>
   );
@@ -39,6 +44,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <>
       <h1>Vault locked</h1>
+      <p className="muted">Enter your master password to see your codes.</p>
       <SecretForm
         submit="Unlock"
         busyLabel="Unlocking…"
@@ -76,18 +82,10 @@ function Create({ onDone }: { onDone: () => Promise<void> }) {
           type="password"
           required
           autoFocus
-          hint="At least 12 characters. Four or more random words works well."
+          hint="At least 12 characters. Four or more random words work well."
         />
         <Field label="Repeat password" name="repeat" type="password" required />
       </SecretForm>
     </>
-  );
-}
-
-function Shield() {
-  return (
-    <svg className="shield" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2 20 5v6.5c0 5-3.3 8.600-8 10.500-4.700-1.900-8-5.500-8-10.500V5Z" />
-    </svg>
   );
 }

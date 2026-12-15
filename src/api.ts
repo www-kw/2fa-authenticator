@@ -5,11 +5,33 @@ export interface Code {
   issuer: string;
   label: string;
   code: string;
+  algorithm: "SHA1" | "SHA256" | "SHA512";
   period: number;
   /** Unix seconds. */
   expiresAt: number;
   backupCodes: number;
   backupCodesUnused: number;
+  /** Unix seconds, or null for accounts saved before this was recorded. */
+  addedAt: number | null;
+  folderId: string | null;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  collapsed: boolean;
+}
+
+/** Both lists are in the order they are shown. */
+export interface Listing {
+  folders: Folder[];
+  accounts: Code[];
+}
+
+/** The order of everything, as saved. It must name each folder and account once. */
+export interface Layout {
+  folders: string[];
+  accounts: { id: string; folderId: string | null }[];
 }
 
 export interface BackupCode {
@@ -37,8 +59,9 @@ export interface NewAccount {
 }
 
 /**
- * Every call the Rust side accepts. Secret keys are never returned, and backup
- * codes only by getBackupCodes.
+ * Every call the Rust side accepts. Secret keys are never returned: copySecret
+ * copies one without it passing through here. Backup codes are returned only by
+ * getBackupCodes.
  */
 export const api = {
   status: () => invoke<{ exists: boolean; unlocked: boolean }>("status"),
@@ -46,8 +69,15 @@ export const api = {
   unlock: (password: string) => invoke<void>("unlock", { password }),
   lock: () => invoke<void>("lock"),
   touch: () => invoke<void>("touch"),
-  listCodes: () => invoke<Code[]>("list_codes"),
+  listCodes: () => invoke<Listing>("list_codes"),
   copyCode: (id: string) => invoke<number>("copy_code", { id }),
+  copySecret: (id: string) => invoke<number>("copy_secret", { id }),
+  createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  renameFolder: (id: string, name: string) => invoke<void>("rename_folder", { id, name }),
+  setFolderCollapsed: (id: string, collapsed: boolean) =>
+    invoke<void>("set_folder_collapsed", { id, collapsed }),
+  deleteFolder: (id: string) => invoke<void>("delete_folder", { id }),
+  arrange: (layout: Layout) => invoke<void>("arrange", { layout }),
   addAccount: (account: NewAccount) => invoke<ImportPreview | null>("add_account", { account }),
   renameAccount: (id: string, issuer: string, label: string) =>
     invoke<void>("rename_account", { id, issuer, label }),

@@ -25,6 +25,8 @@ pub enum Error {
     NotFound,
     #[error("That backup code no longer exists.")]
     NoBackupCode,
+    #[error("That folder no longer exists.")]
+    NoFolder,
     #[error("File error: {0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]

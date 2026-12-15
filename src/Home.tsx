@@ -1,0 +1,331 @@
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { api, errorText, type Code, type Folder, type Layout, type Listing } from "./api";
+import { nameOf, secondsLeft, spaced } from "./format";
+import { AppMark, Icon } from "./icons";
+import { ServiceLogo } from "./ServiceLogo";
+import { ErrorText, Field, IconButton, Modal, Ring, SecretForm } from "./ui";
+import { useArrange } from "./useArrange";
+
+export function Home(props: {
+  listing: Listing | null;
+  now: number;
+  search: string | null;
+  copiedId: string;
+  /** Where the list was, so going back returns to the same place. */
+  scroll: { current: number };
+  onSearch: (text: string | null) => void;
+  onCopy: (account: Code) => void;
+  onOpen: (account: Code) => void;
+  onAdd: () => void;
+  onSettings: () => void;
+  onArrange: (layout: Layout) => Promise<void>;
+  onToggleFolder: (folder: Folder) => void;
+  onFoldersChanged: (message: string) => void;
+}) {
+  const { listing, search, scroll, onSearch } = props;
+  const [dialog, setDialog] = useState<Folder | "new" | null>(null);
+  const searching = search !== null;
+  const { root, ghost, shown, drag, handlers } = useArrange(
+    listing ?? { folders: [], accounts: [] },
+    !searching,
+    props.onArrange,
+  );
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, scroll.current);
+    return () => {
+      scroll.current = window.scrollY;
+    };
+  }, [scroll]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (event.ctrlKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        onSearch(search ?? "");
+        document.querySelector<HTMLInputElement>(".search input")?.focus();
+      } else if (event.key === "Escape" && search !== null) {
+        onSearch(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [search, onSearch]);
+
+  const query = (search ?? "").trim().toLowerCase();
+  const found = shown.accounts.filter((c) => `${c.issuer} ${c.label}`.toLowerCase().includes(query));
+  const loose = shown.accounts.filter((a) => a.folderId === null);
+  const draggedFolder = drag?.kind === "folder" && shown.folders.find((f) => f.id === drag.id);
+  const draggedAccount = drag?.kind === "account" && shown.accounts.find((a) => a.id === drag.id);
+
+  const rows = (accounts: Code[]) => (
+    <ul className="codes">
+      {accounts.map((account) => (
+        <Row
+          key={account.id}
+          account={account}
+          now={props.now}
+          copied={props.copiedId === account.id}
+          dragged={drag?.id === account.id}
+          movable={!searching}
+          onCopy={() => props.onCopy(account)}
+          onOpen={() => props.onOpen(account)}
+        />
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className={`home ${drag ? "dragging" : ""} ${drag?.over ? "into-folder" : ""}`}>
+      <header className="topbar">
+        <AppMark />
+        <div className="topbar-actions">
+          {!searching && (
+            <>
+              <IconButton icon="search" label="Search (Ctrl+F)" onClick={() => onSearch("")} />
+              <IconButton icon="folderPlus" label="New folder" onClick={() => setDialog("new")} />
+            </>
+          )}
+          <IconButton icon="lock" label="Lock" onClick={() => void api.lock()} />
+          <IconButton icon="settings" label="Settings" onClick={props.onSettings} />
+        </div>
+      </header>
+
+      <main ref={root} {...handlers}>
+        {searching ? (
+          <div className="search">
+            <Icon name="search" size={18} />
+            <input
+              aria-label="Search accounts"
+              placeholder="Search accounts"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              value={search}
+              onChange={(e) => onSearch(e.target.value)}
+            />
+            <IconButton icon="close" label="Close search" onClick={() => onSearch(null)} />
+          </div>
+        ) : (
+          <div className="hero">
+            <h1>Authenticator</h1>
+            <p className="muted">Your 2FA codes, encrypted on this PC.</p>
+          </div>
+        )}
+
+        {searching && rows(found)}
+        {searching && shown.accounts.length > 0 && found.length === 0 && (
+          <p className="empty muted">No accounts match “{search}”.</p>
+        )}
+
+        {!searching &&
+          shown.folders.map((folder) => {
+            const inside = shown.accounts.filter((a) => a.folderId === folder.id);
+            return (
+              <FolderSection
+                key={folder.id}
+                folder={folder}
+                count={inside.length}
+                dragged={drag?.id === folder.id}
+                over={drag?.over === folder.id}
+                onToggle={() => props.onToggleFolder(folder)}
+                onEdit={() => setDialog(folder)}
+              >
+                {inside.length > 0 ? rows(inside) : <p className="drop-hint">Empty. Drag accounts here.</p>}
+              </FolderSection>
+            );
+          })}
+
+        {!searching && (
+          <section data-group="">
+            {shown.folders.length > 0 && (loose.length > 0 || draggedAccount) && (
+              <h2 className="group-title" data-id="no-folder">
+                Not in a folder
+              </h2>
+            )}
+            {loose.length > 0 && rows(loose)}
+            {loose.length === 0 && draggedAccount && <p className="drop-hint">Drop here to take it out of its folder.</p>}
+          </section>
+        )}
+
+        {listing?.accounts.length === 0 && (
+          <div className="empty">
+            <span className="empty-art">
+              <Icon name="shield" size={34} />
+            </span>
+            <h2>No accounts yet</h2>
+            <p className="muted">Open a site's 2FA setup page, then press + to scan its QR code.</p>
+          </div>
+        )}
+
+        {drag && (draggedAccount || draggedFolder) && (
+          <div
+            ref={ghost}
+            className="ghost"
+            aria-hidden="true"
+            style={{ translate: `${drag.start.x}px ${drag.start.y}px`, width: drag.width }}
+          >
+            {draggedAccount && <RowContent account={draggedAccount} now={props.now} copied={false} />}
+            {draggedFolder && (
+              <span className="folder-name">
+                <Icon name="folder" />
+                {draggedFolder.name}
+              </span>
+            )}
+          </div>
+        )}
+      </main>
+
+      <button className="primary fab" aria-label="Add account" title="Add account" onClick={props.onAdd}>
+        <Icon name="plus" size={26} />
+      </button>
+
+      {dialog && (
+        <FolderDialog
+          folder={dialog === "new" ? null : dialog}
+          onClose={() => setDialog(null)}
+          onDone={(message) => {
+            setDialog(null);
+            props.onFoldersChanged(message);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const Grip = () => (
+  <span className="grip" title="Drag to move, or press Alt+Up or Alt+Down" aria-hidden="true">
+    <Icon name="grip" size={16} />
+  </span>
+);
+
+const MOVE_KEYS = "Alt+ArrowUp Alt+ArrowDown";
+
+function Row(props: {
+  account: Code;
+  now: number;
+  copied: boolean;
+  dragged: boolean;
+  movable: boolean;
+  onCopy: () => void;
+  onOpen: () => void;
+}) {
+  const { account, copied, movable } = props;
+  const name = nameOf(account);
+  const state = props.dragged ? "dragged" : copied ? "copied" : "";
+  return (
+    <li className={`card ${state}`} data-item="account" data-id={account.id}>
+      {movable && <Grip />}
+      <button
+        className="copy"
+        onClick={props.onCopy}
+        aria-label={`Copy code for ${name} ${account.issuer && account.label}`}
+        aria-keyshortcuts={movable ? MOVE_KEYS : undefined}
+        title="Copy code"
+      >
+        <RowContent account={account} now={props.now} copied={copied} />
+      </button>
+      <IconButton icon="chevron" label={`Details for ${name}`} onClick={props.onOpen} className="open" />
+    </li>
+  );
+}
+
+function RowContent({ account, now, copied }: { account: Code; now: number; copied: boolean }) {
+  return (
+    <>
+      <ServiceLogo service={nameOf(account)} />
+      <span className="who">
+        <span className="name">{nameOf(account)}</span>
+        {account.issuer && account.label && <span className="label">{account.label}</span>}
+        <span className="digits">{spaced(account.code)}</span>
+      </span>
+      <Ring left={secondsLeft(account, now)} period={account.period} done={copied} />
+    </>
+  );
+}
+
+function FolderSection(props: {
+  folder: Folder;
+  count: number;
+  dragged: boolean;
+  over: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  children: ReactNode;
+}) {
+  const { folder, count } = props;
+  const state = props.dragged ? "dragged" : props.over ? "over" : "";
+  return (
+    <section
+      className={`folder ${state}`}
+      data-group={folder.id}
+      data-collapsed={folder.collapsed ? "" : undefined}
+      aria-label={folder.name}
+    >
+      <div className="folder-head" data-item="folder" data-id={folder.id}>
+        <Grip />
+        <button
+          className="toggle"
+          aria-expanded={!folder.collapsed}
+          aria-keyshortcuts={MOVE_KEYS}
+          onClick={props.onToggle}
+        >
+          <Icon name="chevron" size={16} />
+          <span className="folder-name">
+            <Icon name="folder" />
+            {folder.name}
+          </span>
+          <span className="count" aria-label={count === 1 ? "1 account" : `${count} accounts`}>
+            {count}
+          </span>
+        </button>
+        <span data-no-drag="">
+          <IconButton icon="edit" label={`Edit folder ${folder.name}`} onClick={props.onEdit} />
+        </span>
+      </div>
+      <div className="folder-body" inert={folder.collapsed}>
+        <div>{props.children}</div>
+      </div>
+    </section>
+  );
+}
+
+function FolderDialog(props: { folder: Folder | null; onClose: () => void; onDone: (message: string) => void }) {
+  const { folder } = props;
+  const [error, setError] = useState("");
+
+  async function remove(id: string) {
+    try {
+      await api.deleteFolder(id);
+      props.onDone("Folder deleted. Its accounts are still here.");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
+  return (
+    <Modal title={folder ? "Edit folder" : "New folder"} onClose={props.onClose}>
+      <SecretForm
+        submit={folder ? "Save" : "Create folder"}
+        onSubmit={async (read) => {
+          if (folder) await api.renameFolder(folder.id, read("name"));
+          else await api.createFolder(read("name"));
+          props.onDone(folder ? "Saved." : "Folder created. Drag accounts into it.");
+        }}
+      >
+        <Field label="Name" name="name" defaultValue={folder?.name} placeholder="Work" autoFocus />
+      </SecretForm>
+      {folder && (
+        <div className="folder-delete">
+          <p className="muted">Deleting a folder keeps the accounts in it.</p>
+          <button className="quiet-danger" onClick={() => void remove(folder.id)}>
+            Delete folder
+          </button>
+        </div>
+      )}
+      <ErrorText text={error} />
+    </Modal>
+  );
+}
