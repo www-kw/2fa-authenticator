@@ -9,7 +9,10 @@ use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use zeroize::Zeroizing;
 
-use crate::error::{Error, Result};
+use crate::{
+    backup_codes::BackupCode,
+    error::{Error, Result},
+};
 
 /// A shared TOTP key. Wiped on drop, and never printed.
 #[derive(Clone, PartialEq, Eq)]
@@ -90,6 +93,9 @@ pub struct Account {
     pub algorithm: Algorithm,
     pub digits: u32,
     pub period: u64,
+    /// Added in file version 2.
+    #[serde(default)]
+    pub backup_codes: Vec<BackupCode>,
 }
 
 const MAX_NAME_CHARS: usize = 200;
@@ -124,7 +130,7 @@ impl Account {
         if !(5..=300).contains(&period) {
             return Err(Error::invalid("The period must be between 5 and 300 seconds."));
         }
-        Ok(Self { id: random_id()?, issuer, label, secret, algorithm, digits, period })
+        Ok(Self { id: random_id()?, issuer, label, secret, algorithm, digits, period, backup_codes: vec![] })
     }
 
     pub fn code_at(&self, unix_seconds: u64) -> String {

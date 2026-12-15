@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! magic     8  "2FAVAULT"
-//! version   1  1
+//! version   1  2 (1 is still readable)
 //! m_cost    4  Argon2id memory in KiB, little endian
 //! t_cost    4  Argon2id passes
 //! p_cost    4  Argon2id lanes
@@ -10,6 +10,9 @@
 //! nonce    24  fresh random value on every save
 //! body      n  XChaCha20-Poly1305(JSON), with every byte above as AAD
 //! ```
+//!
+//! Version 2 added backup codes. The layout is the same, but older copies of the
+//! app would drop the codes when saving, so it has to refuse these files.
 
 use std::{fs, io::Write, path::Path};
 
@@ -27,7 +30,8 @@ use crate::{
 };
 
 const MAGIC: &[u8; 8] = b"2FAVAULT";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
+const OLDEST_READABLE_VERSION: u8 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
 const PREFIX_LEN: usize = 8 + 1 + 12 + SALT_LEN;
@@ -109,7 +113,8 @@ impl VaultKey {
 
     pub fn seal(&self, data: &VaultData) -> Result<Vec<u8>> {
         // Sized up front so growing the buffer does not leave plaintext copies behind.
-        let mut plain = Zeroizing::new(Vec::with_capacity(1024 + data.accounts.len() * 4096));
+        let room: usize = data.accounts.iter().map(|a| 4096 + a.backup_codes.len() * 1024).sum();
+        let mut plain = Zeroizing::new(Vec::with_capacity(1024 + room));
         serde_json::to_writer(&mut *plain, data).map_err(|_| Error::Format)?;
 
         let nonce: [u8; NONCE_LEN] = random_bytes()?;
@@ -134,7 +139,7 @@ pub fn open(file: &[u8], password: &str) -> Result<(VaultKey, VaultData)> {
     if file.len() < HEADER_LEN || &file[..8] != MAGIC {
         return Err(Error::Format);
     }
-    if file[8] != VERSION {
+    if !(OLDEST_READABLE_VERSION..=VERSION).contains(&file[8]) {
         return Err(Error::Version);
     }
     let word = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().expect("four bytes"));
@@ -197,6 +202,30 @@ mod tests {
         let (_, data) = open(&sealed(), "correct horse").unwrap();
         assert_eq!(data.accounts[0].issuer, "GitHub");
         assert_eq!(data.accounts[0].secret, Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap());
+    }
+
+    /// Written by the app before backup codes existed.
+    const VERSION_1_FILE: &str = "MkZBVkFVTFQBQAAAAAEAAAABAAAAofKhmSQ5pwi9W3nENOb8CH9BxS9+12EEdeRgsfGkLdPp2FsA4LhgdP5j+AqE229VnU2gl3fOUjfsTWZf2CAtTVHTQRaU1TWG49gRAZkSPYo6wMc5AXQv9y0ZkN77xVr+HoXqh5ue4cDuRgih1o8XUSgKbnXXUdixHq+s0iT7AJPVmJqtILWsLhi2nUrOgCAXHtb+8K4iFJPle92bsaQAPiHeQMRXttfFVHBwoQk9lI2+A/M9ENHtg13V2giUIFWZFAC8XAf0qrPHTMuvlRPEpNaZ3I/qElMrbYHf/vmX+dIu7pJrOb0y1ncL/0uDnZkuCFj8pgvWDiowTrZ6aNFJOImBdFDsmQXFq7TiSA==";
+
+    #[test]
+    fn version_1_files_still_open_and_are_saved_as_version_2() {
+        let file = data_encoding::BASE64.decode(VERSION_1_FILE.as_bytes()).unwrap();
+        assert_eq!(file[8], 1);
+        let (key, data) = open(&file, "correct horse").unwrap();
+        assert_eq!(data.accounts[0].issuer, "GitHub");
+        assert!(data.accounts[0].backup_codes.is_empty());
+        let saved = key.seal(&data).unwrap();
+        assert_eq!(saved[8], 2);
+        assert_eq!(open(&saved, "correct horse").unwrap().1.accounts.len(), 1);
+    }
+
+    #[test]
+    fn other_versions_are_refused() {
+        for version in [0, 3, 255] {
+            let mut file = sealed();
+            file[8] = version;
+            assert!(matches!(open(&file, "correct horse"), Err(Error::Version)));
+        }
     }
 
     #[test]

@@ -1,3 +1,4 @@
+mod backup_codes;
 mod clipboard;
 mod commands;
 mod error;
@@ -92,6 +93,11 @@ pub fn run() {
             commands::add_account,
             commands::rename_account,
             commands::delete_account,
+            commands::get_backup_codes,
+            commands::add_backup_codes,
+            commands::set_backup_code_used,
+            commands::delete_backup_code,
+            commands::copy_backup_code,
             commands::scan_screen,
             commands::scan_image,
             commands::confirm_import,

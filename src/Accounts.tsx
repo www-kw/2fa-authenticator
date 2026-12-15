@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AddDialog, ReviewImport } from "./AddDialog";
 import { api, errorText, type Code, type ImportPreview } from "./api";
+import { BackupCodesDialog } from "./BackupCodesDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { Field, Modal, SecretForm } from "./ui";
 
 type Open =
   | { kind: "add" | "settings" }
   | { kind: "review"; preview: ImportPreview }
-  | { kind: "edit" | "delete"; account: Code };
+  | { kind: "edit" | "delete" | "backupCodes"; account: Code };
 
 const TOUCH_EVERY_MS = 10_000;
 
@@ -112,6 +113,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
               account={account}
               now={now}
               onCopy={() => void copy(account)}
+              onBackupCodes={() => setOpen({ kind: "backupCodes", account })}
               onEdit={() => setOpen({ kind: "edit", account })}
               onDelete={() => setOpen({ kind: "delete", account })}
             />
@@ -134,6 +136,9 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           onReview={(preview) => setOpen({ kind: "review", preview })}
         />
       )}
+      {open?.kind === "backupCodes" && (
+        <BackupCodesDialog account={open.account} onClose={close} onChanged={() => void reload()} />
+      )}
       {open?.kind === "edit" && <EditDialog account={open.account} onClose={close} onDone={done} />}
       {open?.kind === "delete" && <DeleteDialog account={open.account} onClose={close} onDone={done} />}
     </>
@@ -147,7 +152,14 @@ function spaced(code: string) {
   return `${code.slice(0, middle)} ${code.slice(middle)}`;
 }
 
-function Row(props: { account: Code; now: number; onCopy: () => void; onEdit: () => void; onDelete: () => void }) {
+function Row(props: {
+  account: Code;
+  now: number;
+  onCopy: () => void;
+  onBackupCodes: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const { account, now } = props;
   const left = Math.max(0, Math.min(account.period, account.expiresAt - now));
   const name = nameOf(account);
@@ -161,6 +173,9 @@ function Row(props: { account: Code; now: number; onCopy: () => void; onEdit: ()
       </button>
       <div className="side">
         <span className="left">{Math.ceil(left)}s</span>
+        <button className="link" onClick={props.onBackupCodes} aria-label={`Backup codes for ${name}`}>
+          Backup codes{account.backupCodes > 0 && ` (${account.backupCodesUnused} left)`}
+        </button>
         <button className="link" onClick={props.onEdit} aria-label={`Rename ${name}`}>
           Rename
         </button>
@@ -207,7 +222,8 @@ function DeleteDialog({ account, onClose, onDone }: DialogProps) {
   return (
     <Modal title={`Delete ${nameOf(account)}?`} onClose={onClose}>
       <p>
-        Its key is removed from this app for good, and 2FA stays on at the service.{" "}
+        {account.backupCodes > 0 ? "Its key and backup codes are" : "Its key is"} removed from this app for good, and 2FA
+        stays on at the service.{" "}
         <strong>Turn 2FA off there first, or you could be locked out.</strong>
       </p>
       <p className="error" role="alert">

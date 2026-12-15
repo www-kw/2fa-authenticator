@@ -5,7 +5,7 @@ import "./styles.css";
 
 // No "Reload", "Save as" or "Inspect" menu, but keep cut/copy/paste in text fields.
 window.addEventListener("contextmenu", (e) => {
-  if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+  if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 });
 
 createRoot(document.getElementById("root")!).render(

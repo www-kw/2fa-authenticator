@@ -26,8 +26,7 @@ impl CodeClipboard {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn copy(&self, code: String, clear_after: Duration) -> Result<()> {
-        let code = Zeroizing::new(code);
+    pub fn copy(&self, code: Zeroizing<String>, clear_after: Duration) -> Result<()> {
         let mut state = self.state();
         Clipboard::new()
             .and_then(|mut c| {

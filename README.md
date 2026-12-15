@@ -27,7 +27,8 @@ this PC.
 
 - **Vault and backups:** Argon2id (128 MiB, 3 passes) derives the key and XChaCha20-Poly1305 encrypts the file. The
   byte layout is documented in `src-tauri/src/vault.rs`.
-- **Interface:** treated as untrusted. It receives names and current codes, never stored keys. It can call only the
+- **Interface:** treated as untrusted. It receives names and current codes, never secret keys. Backup codes are the one
+  stored secret it can ask for, one account at a time, so that it can show them. It can call only the
   commands listed in `src-tauri/capabilities/main.json`, and cannot load remote content, navigate away or open windows.
 - **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
 - **Clipboard:** copied codes are kept out of clipboard history and cloud sync, then cleared.
@@ -37,6 +38,7 @@ this PC.
 
 - Malware on the PC, which could log the master password or read memory while the vault is unlocked.
 - Phishing sites that ask for a code.
+- Losing the vault: backup codes stored here are lost with it, so keep another copy outside this PC.
 - Someone replacing the vault file with an older copy of itself.
 - Traces in memory that cannot be wiped, such as passwords typed into the WebView or memory paged to disk.
 

@@ -86,6 +86,9 @@ export function AddDialog(props: {
   );
 }
 
+const accountCount = (n: number) => (n === 1 ? "1 account" : `${n} accounts`);
+const codeCount = (n: number) => (n === 1 ? "1 backup code" : `${n} backup codes`);
+
 export function ReviewImport(props: { preview: ImportPreview; onClose: () => void; onDone: (message: string) => void }) {
   const { accounts, notes } = props.preview;
   const [selected, setSelected] = useState(() => accounts.filter((a) => !a.duplicate).map((a) => a.index));
@@ -100,8 +103,11 @@ export function ReviewImport(props: { preview: ImportPreview; onClose: () => voi
   async function confirm() {
     setBusy(true);
     try {
-      const added = await api.confirmImport(selected);
-      props.onDone(added === 1 ? "1 account added." : `${added} accounts added.`);
+      const { added, updated } = await api.confirmImport(selected);
+      const parts = [];
+      if (added || !updated) parts.push(`${accountCount(added)} added.`);
+      if (updated) parts.push(`Backup codes added to ${accountCount(updated)}.`);
+      props.onDone(parts.join(" "));
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -119,7 +125,7 @@ export function ReviewImport(props: { preview: ImportPreview; onClose: () => voi
             <label>
               <input
                 type="checkbox"
-                disabled={a.duplicate}
+                disabled={a.duplicate && a.newBackupCodes === 0}
                 checked={selected.includes(a.index)}
                 onChange={() => toggle(a.index)}
               />
@@ -127,6 +133,11 @@ export function ReviewImport(props: { preview: ImportPreview; onClose: () => voi
                 <strong>{a.issuer || a.label}</strong>
                 {a.issuer && a.label && <small>{a.label}</small>}
                 {a.duplicate && <small>Already in your vault</small>}
+                {a.newBackupCodes > 0 && (
+                  <small>
+                    {a.duplicate ? "Tick to add" : "Includes"} {codeCount(a.newBackupCodes)}
+                  </small>
+                )}
               </span>
             </label>
           </li>

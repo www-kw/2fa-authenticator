@@ -60,7 +60,8 @@ ul {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
   background: var(--card);
@@ -162,8 +163,62 @@ form {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
+}
+
+textarea {
+  resize: vertical;
+}
+
+textarea,
+code {
+  font-family: Consolas, monospace;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-codes li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.backup-codes code {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.backup-codes label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.backup-codes .used code {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+button.link.confirm {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.status:empty {
+  display: none;
 }
 
 .row {

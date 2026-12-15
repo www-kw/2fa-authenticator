@@ -12,11 +12,12 @@ use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
 
 use crate::{
+    backup_codes::{self, BackupCode},
     clipboard::CodeClipboard,
     error::{Error, Result},
     import::{self, Imported},
     otp::{Account, Algorithm, Secret},
-    session::{unix_now, CodeView, ImportView},
+    session::{unix_now, CodeView, ImportResult, ImportView},
     vault::{self, Settings},
     AppState,
 };
@@ -67,7 +68,7 @@ pub fn copy_code(state: State<'_, AppState>, clipboard: State<'_, CodeClipboard>
         let mut session = state.session();
         (session.code(&id, unix_now())?, session.settings()?.clipboard_seconds)
     };
-    clipboard.copy(code, Duration::from_secs(seconds.into()))?;
+    clipboard.copy(Zeroizing::new(code), Duration::from_secs(seconds.into()))?;
     Ok(seconds)
 }
 
@@ -102,6 +103,58 @@ pub fn rename_account(state: State<'_, AppState>, id: String, issuer: String, la
 #[tauri::command(async)]
 pub fn delete_account(state: State<'_, AppState>, id: String) -> Result<()> {
     state.session().delete(&id)
+}
+
+/// The one command that returns stored secrets, for the window that shows them.
+#[tauri::command(async)]
+pub fn get_backup_codes(state: State<'_, AppState>, id: String) -> Result<Vec<BackupCode>> {
+    state.session().backup_codes(&id)
+}
+
+#[tauri::command(async)]
+pub fn add_backup_codes(
+    state: State<'_, AppState>,
+    id: String,
+    text: Zeroizing<String>,
+    replace: bool,
+) -> Result<()> {
+    let codes = backup_codes::parse(&text)?;
+    state.session().add_backup_codes(&id, &codes, replace)
+}
+
+#[tauri::command(async)]
+pub fn set_backup_code_used(
+    state: State<'_, AppState>,
+    id: String,
+    code: Zeroizing<String>,
+    used: bool,
+) -> Result<()> {
+    state.session().set_backup_code_used(&id, &code, used)
+}
+
+#[tauri::command(async)]
+pub fn delete_backup_code(state: State<'_, AppState>, id: String, code: Zeroizing<String>) -> Result<()> {
+    state.session().delete_backup_code(&id, &code)
+}
+
+/// Returns how many seconds until the clipboard is cleared.
+#[tauri::command(async)]
+pub fn copy_backup_code(
+    state: State<'_, AppState>,
+    clipboard: State<'_, CodeClipboard>,
+    id: String,
+    code: Zeroizing<String>,
+) -> Result<u32> {
+    let seconds = {
+        let mut session = state.session();
+        // Only copies codes that are really stored, so this is no general clipboard access.
+        if !session.backup_codes(&id)?.iter().any(|c| c.code == code) {
+            return Err(Error::NoBackupCode);
+        }
+        session.settings()?.clipboard_seconds
+    };
+    clipboard.copy(code, Duration::from_secs(seconds.into()))?;
+    Ok(seconds)
 }
 
 #[tauri::command(async)]
@@ -144,7 +197,7 @@ pub fn scan_image(window: WebviewWindow, state: State<'_, AppState>) -> Result<O
 }
 
 #[tauri::command(async)]
-pub fn confirm_import(state: State<'_, AppState>, selected: Vec<usize>) -> Result<usize> {
+pub fn confirm_import(state: State<'_, AppState>, selected: Vec<usize>) -> Result<ImportResult> {
     state.session().confirm_import(&selected)
 }
 

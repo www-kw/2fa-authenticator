@@ -69,7 +69,7 @@ export function SettingsDialog(props: {
       <details>
         <summary>Save a backup</summary>
         <p className="muted">
-          Saves an encrypted copy of all accounts. Keep the file and its password somewhere other than this PC.
+          Saves an encrypted copy of all accounts and their backup codes. Keep the file and its password somewhere other than this PC.
         </p>
         <SecretForm
           submit="Save backup…"

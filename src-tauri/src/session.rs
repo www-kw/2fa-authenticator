@@ -9,6 +9,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
+    backup_codes::{self, BackupCode},
     error::{Error, Result},
     import::Imported,
     otp::{clean_name, random_id, Account},
@@ -31,7 +32,7 @@ pub struct Session {
     unlocked: Option<Unlocked>,
 }
 
-/// What the interface sees. Deliberately has no secret key.
+/// What the interface sees. Deliberately has no secret key or backup code.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeView {
@@ -41,14 +42,27 @@ pub struct CodeView {
     code: String,
     period: u64,
     expires_at: u64,
+    backup_codes: usize,
+    backup_codes_unused: usize,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PendingView {
     index: usize,
     issuer: String,
     label: String,
     duplicate: bool,
+    /// Backup codes that confirming would add.
+    new_backup_codes: usize,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct ImportResult {
+    /// New accounts.
+    pub added: usize,
+    /// Existing accounts that gained backup codes.
+    pub updated: usize,
 }
 
 #[derive(Serialize)]
@@ -156,6 +170,8 @@ impl Session {
             code: a.code_at(now),
             period: a.period,
             expires_at: a.expires_at(now),
+            backup_codes: a.backup_codes.len(),
+            backup_codes_unused: a.backup_codes.iter().filter(|c| !c.used).count(),
         };
         Ok(self.unlocked()?.data.accounts.iter().map(view).collect())
     }
@@ -200,6 +216,46 @@ impl Session {
         })
     }
 
+    pub fn backup_codes(&mut self, id: &str) -> Result<Vec<BackupCode>> {
+        let state = self.unlocked_mut()?;
+        state.data.accounts.iter().find(|a| a.id == id).map(|a| a.backup_codes.clone()).ok_or(Error::NotFound)
+    }
+
+    fn change_backup_codes<T>(&mut self, id: &str, edit: impl FnOnce(&mut Vec<BackupCode>) -> Result<T>) -> Result<T> {
+        self.change(|data| {
+            let account = data.accounts.iter_mut().find(|a| a.id == id).ok_or(Error::NotFound)?;
+            edit(&mut account.backup_codes)
+        })
+    }
+
+    /// With `replace`, the old codes are dropped, for when a service issues a new set.
+    pub fn add_backup_codes(&mut self, id: &str, codes: &[BackupCode], replace: bool) -> Result<()> {
+        self.change_backup_codes(id, |saved| {
+            if replace {
+                saved.clear();
+            }
+            if backup_codes::merge(saved, codes)? == 0 {
+                return Err(Error::invalid("Those codes are already saved."));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn set_backup_code_used(&mut self, id: &str, code: &str, used: bool) -> Result<()> {
+        self.change_backup_codes(id, |saved| {
+            saved.iter_mut().find(|c| c.code.as_str() == code).ok_or(Error::NoBackupCode)?.used = used;
+            Ok(())
+        })
+    }
+
+    pub fn delete_backup_code(&mut self, id: &str, code: &str) -> Result<()> {
+        self.change_backup_codes(id, |saved| {
+            let at = saved.iter().position(|c| c.code.as_str() == code).ok_or(Error::NoBackupCode)?;
+            saved.remove(at);
+            Ok(())
+        })
+    }
+
     /// Holds accounts here and returns only their names for review.
     pub fn stage(&mut self, imported: Imported) -> Result<ImportView> {
         let state = self.unlocked_mut()?;
@@ -212,35 +268,44 @@ impl Session {
         let accounts = pending
             .iter()
             .enumerate()
-            .map(|(index, a)| PendingView {
-                index,
-                issuer: a.issuer.clone(),
-                label: a.label.clone(),
-                duplicate: state.data.accounts.iter().any(|b| b.same_codes_as(a)),
+            .map(|(index, a)| {
+                let saved = state.data.accounts.iter().find(|b| b.same_codes_as(a));
+                let saved_codes = saved.map_or(&[][..], |b| &b.backup_codes);
+                PendingView {
+                    index,
+                    issuer: a.issuer.clone(),
+                    label: a.label.clone(),
+                    duplicate: saved.is_some(),
+                    new_backup_codes: backup_codes::missing(saved_codes, &a.backup_codes).count(),
+                }
             })
             .collect();
         state.pending = pending;
         Ok(ImportView { accounts, notes: imported.notes })
     }
 
-    pub fn confirm_import(&mut self, selected: &[usize]) -> Result<usize> {
+    pub fn confirm_import(&mut self, selected: &[usize]) -> Result<ImportResult> {
         let state = self.unlocked_mut()?;
         let chosen: Vec<Account> =
             state.pending.iter().enumerate().filter(|(i, _)| selected.contains(i)).map(|(_, a)| a.clone()).collect();
-        let added = self.change(|data| {
-            let before = data.accounts.len();
+        let result = self.change(|data| {
+            let mut result = ImportResult { added: 0, updated: 0 };
             for mut account in chosen {
-                if data.accounts.iter().any(|a| a.same_codes_as(&account)) {
+                if let Some(saved) = data.accounts.iter_mut().find(|a| a.same_codes_as(&account)) {
+                    if backup_codes::merge(&mut saved.backup_codes, &account.backup_codes)? > 0 {
+                        result.updated += 1;
+                    }
                     continue;
                 }
                 // A restored backup can carry an id that is already in use.
                 account.id = random_id()?;
                 data.accounts.push(account);
+                result.added += 1;
             }
-            Ok(data.accounts.len() - before)
+            Ok(result)
         })?;
         self.cancel_import();
-        Ok(added)
+        Ok(result)
     }
 
     pub fn cancel_import(&mut self) {
@@ -399,7 +464,7 @@ mod tests {
         let (_, data) = vault::open(&backup, "the backup password").unwrap();
         let view = b.stage(Imported { accounts: data.accounts, notes: vec![] }).unwrap();
         assert_eq!(view.accounts.iter().filter(|p| p.duplicate).count(), 1);
-        assert_eq!(b.confirm_import(&[0, 1]).unwrap(), 1);
+        assert_eq!(b.confirm_import(&[0, 1]).unwrap(), ImportResult { added: 1, updated: 0 });
         assert_eq!(b.codes(59).unwrap().len(), 2);
     }
 
@@ -411,10 +476,68 @@ mod tests {
         let uri = "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP";
         let staged = serde_json::to_string(&s.stage(parse_uri(uri).unwrap()).unwrap()).unwrap();
         s.confirm_import(&[0]).unwrap();
+        let id = s.codes(0).unwrap()[0].id.clone();
+        s.add_backup_codes(&id, &backup_codes::parse("rescue-1234").unwrap(), false).unwrap();
         let codes = serde_json::to_string(&s.codes(0).unwrap()).unwrap();
+        assert!(codes.contains("\"backupCodes\":1"));
         for json in [staged, codes] {
             assert!(json.contains("GitHub") && !json.contains("JBSWY3DP") && !json.contains("secret"));
+            assert!(!json.contains("rescue"));
         }
+    }
+
+    #[test]
+    fn backup_codes_are_saved_marked_replaced_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        s.add(account("a", b"k")).unwrap();
+        let id = s.codes(0).unwrap()[0].id.clone();
+        s.add_backup_codes(&id, &backup_codes::parse("one\ntwo").unwrap(), false).unwrap();
+        s.set_backup_code_used(&id, "one", true).unwrap();
+        s.lock();
+        assert!(matches!(s.backup_codes(&id), Err(Error::Locked)));
+        s.unlock(PW).unwrap();
+
+        let saved = s.backup_codes(&id).unwrap();
+        assert!(saved.len() == 2 && saved[0].used && !saved[1].used);
+        let view = &s.codes(0).unwrap()[0];
+        assert_eq!((view.backup_codes, view.backup_codes_unused), (2, 1));
+        assert!(s.add_backup_codes(&id, &backup_codes::parse("two").unwrap(), false).is_err());
+        assert!(s.delete_backup_code(&id, "missing").is_err());
+        assert!(s.backup_codes("wrong id").is_err());
+
+        s.delete_backup_code(&id, "two").unwrap();
+        s.add_backup_codes(&id, &backup_codes::parse("new").unwrap(), true).unwrap();
+        let saved = s.backup_codes(&id).unwrap();
+        assert!(saved.len() == 1 && saved[0].code.as_str() == "new");
+    }
+
+    /// Restoring must not quietly skip backup codes for an account already here.
+    #[test]
+    fn restore_offers_backup_codes_missing_from_an_existing_account() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = session(&one);
+        a.create(PW).unwrap();
+        a.add(account("shared", b"k1")).unwrap();
+        let id = a.codes(0).unwrap()[0].id.clone();
+        a.add_backup_codes(&id, &backup_codes::parse("x1\nx2").unwrap(), false).unwrap();
+        let (_, data) = vault::open(&a.export("the backup password").unwrap(), "the backup password").unwrap();
+
+        let mut b = session(&two);
+        b.create(PW).unwrap();
+        b.add(account("shared", b"k1")).unwrap();
+        let id = b.codes(0).unwrap()[0].id.clone();
+        b.add_backup_codes(&id, &backup_codes::parse("x1").unwrap(), false).unwrap();
+        b.set_backup_code_used(&id, "x1", true).unwrap();
+
+        let view = b.stage(Imported { accounts: data.accounts.clone(), notes: vec![] }).unwrap();
+        assert!(view.accounts[0].duplicate && view.accounts[0].new_backup_codes == 1);
+        assert_eq!(b.confirm_import(&[0]).unwrap(), ImportResult { added: 0, updated: 1 });
+        let saved = b.backup_codes(&id).unwrap();
+        assert!(saved.len() == 2 && saved[0].used && !saved[1].used);
+        let view = b.stage(Imported { accounts: data.accounts, notes: vec![] }).unwrap();
+        assert_eq!(view.accounts[0].new_backup_codes, 0);
     }
 
     #[test]

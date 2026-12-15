@@ -8,10 +8,17 @@ export interface Code {
   period: number;
   /** Unix seconds. */
   expiresAt: number;
+  backupCodes: number;
+  backupCodesUnused: number;
+}
+
+export interface BackupCode {
+  code: string;
+  used: boolean;
 }
 
 export interface ImportPreview {
-  accounts: { index: number; issuer: string; label: string; duplicate: boolean }[];
+  accounts: { index: number; issuer: string; label: string; duplicate: boolean; newBackupCodes: number }[];
   notes: string[];
 }
 
@@ -29,7 +36,10 @@ export interface NewAccount {
   period: number;
 }
 
-/** Every call the Rust side accepts. No stored secret key is ever returned. */
+/**
+ * Every call the Rust side accepts. Secret keys are never returned, and backup
+ * codes only by getBackupCodes.
+ */
 export const api = {
   status: () => invoke<{ exists: boolean; unlocked: boolean }>("status"),
   createVault: (password: string) => invoke<void>("create_vault", { password }),
@@ -42,9 +52,16 @@ export const api = {
   renameAccount: (id: string, issuer: string, label: string) =>
     invoke<void>("rename_account", { id, issuer, label }),
   deleteAccount: (id: string) => invoke<void>("delete_account", { id }),
+  getBackupCodes: (id: string) => invoke<BackupCode[]>("get_backup_codes", { id }),
+  addBackupCodes: (id: string, text: string, replace: boolean) =>
+    invoke<void>("add_backup_codes", { id, text, replace }),
+  setBackupCodeUsed: (id: string, code: string, used: boolean) =>
+    invoke<void>("set_backup_code_used", { id, code, used }),
+  deleteBackupCode: (id: string, code: string) => invoke<void>("delete_backup_code", { id, code }),
+  copyBackupCode: (id: string, code: string) => invoke<number>("copy_backup_code", { id, code }),
   scanScreen: () => invoke<ImportPreview>("scan_screen"),
   scanImage: () => invoke<ImportPreview | null>("scan_image"),
-  confirmImport: (selected: number[]) => invoke<number>("confirm_import", { selected }),
+  confirmImport: (selected: number[]) => invoke<{ added: number; updated: number }>("confirm_import", { selected }),
   cancelImport: () => invoke<void>("cancel_import"),
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),

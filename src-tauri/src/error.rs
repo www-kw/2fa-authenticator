@@ -23,6 +23,8 @@ pub enum Error {
     Invalid(String),
     #[error("That account no longer exists.")]
     NotFound,
+    #[error("That backup code no longer exists.")]
+    NoBackupCode,
     #[error("File error: {0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
