@@ -34,5 +34,5 @@ export function applyLayout(listing: Listing, layout: Layout | null): Listing {
     return account ? { ...account, folderId } : [];
   });
   const complete = folders.length === listing.folders.length && accounts.length === listing.accounts.length;
-  return complete ? { folders, accounts } : listing;
+  return complete ? { ...listing, folders, accounts } : listing;
 }

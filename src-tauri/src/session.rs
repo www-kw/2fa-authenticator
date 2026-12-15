@@ -14,7 +14,7 @@ use crate::{
     error::{Error, Result},
     import::Imported,
     otp::{clean_name, random_id, Account, Algorithm},
-    vault::{self, Folder, KdfCost, Settings, VaultData, VaultKey},
+    vault::{self, Folder, KdfCost, ListView, Settings, VaultData, VaultKey},
 };
 
 pub const MIN_PASSWORD_CHARS: usize = 12;
@@ -52,7 +52,9 @@ pub struct CodeView {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VaultView {
+    list_view: ListView,
     folders: Vec<Folder>,
     accounts: Vec<CodeView>,
 }
@@ -235,7 +237,7 @@ impl Session {
             folder_id: a.folder_id.clone(),
         };
         let data = &self.unlocked()?.data;
-        Ok(VaultView { folders: data.folders.clone(), accounts: data.accounts.iter().map(view).collect() })
+        Ok(VaultView { list_view: data.settings.list_view, folders: data.folders.clone(), accounts: data.accounts.iter().map(view).collect() })
     }
 
     pub fn create_folder(&mut self, name: &str) -> Result<()> {

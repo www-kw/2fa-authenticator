@@ -58,16 +58,28 @@ impl KdfCost {
     }
 }
 
+/// How the interface lays out the accounts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ListView {
+    #[default]
+    Standard,
+    Compact,
+    Grid,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub auto_lock_minutes: u32,
     pub clipboard_seconds: u32,
+    #[serde(default)]
+    pub list_view: ListView,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { auto_lock_minutes: 5, clipboard_seconds: 20 }
+        Self { auto_lock_minutes: 5, clipboard_seconds: 20, list_view: ListView::default() }
     }
 }
 

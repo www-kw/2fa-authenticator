@@ -1,20 +1,31 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { api, errorText, type Code, type Folder, type Layout, type Listing } from "./api";
-import { nameOf, secondsLeft, spaced } from "./format";
-import { AppMark, Icon } from "./icons";
+import { api, errorText, type Code, type Folder, type Layout, type Listing, type ListView } from "./api";
+import { CodeButton, Digits } from "./CodeButton";
+import { nameOf, secondsLeft } from "./format";
+import { AppMark, Icon, type IconName } from "./icons";
 import { ServiceLogo } from "./ServiceLogo";
 import { ErrorText, Field, IconButton, Modal, Ring, SecretForm } from "./ui";
 import { useArrange } from "./useArrange";
+
+/** In the order the view button goes through them. */
+const VIEWS: { view: ListView; name: string; icon: IconName }[] = [
+  { view: "standard", name: "Standard", icon: "viewStandard" },
+  { view: "compact", name: "Compact", icon: "viewCompact" },
+  { view: "grid", name: "Grid", icon: "viewGrid" },
+];
 
 export function Home(props: {
   listing: Listing | null;
   now: number;
   search: string | null;
   copiedId: string;
+  revealedId: string;
   /** Where the list was, so going back returns to the same place. */
   scroll: { current: number };
   onSearch: (text: string | null) => void;
   onCopy: (account: Code) => void;
+  onReveal: (account: Code) => void;
+  onView: (view: ListView) => void;
   onOpen: (account: Code) => void;
   onAdd: () => void;
   onSettings: () => void;
@@ -26,7 +37,7 @@ export function Home(props: {
   const [dialog, setDialog] = useState<Folder | "new" | null>(null);
   const searching = search !== null;
   const { root, ghost, shown, drag, handlers } = useArrange(
-    listing ?? { folders: [], accounts: [] },
+    listing ?? { listView: "standard", folders: [], accounts: [] },
     !searching,
     props.onArrange,
   );
@@ -53,6 +64,8 @@ export function Home(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [search, onSearch]);
 
+  const viewAt = VIEWS.findIndex((v) => v.view === shown.listView);
+  const nextView = VIEWS[(viewAt + 1) % VIEWS.length]!;
   const query = (search ?? "").trim().toLowerCase();
   const found = shown.accounts.filter((c) => `${c.issuer} ${c.label}`.toLowerCase().includes(query));
   const loose = shown.accounts.filter((a) => a.folderId === null);
@@ -67,9 +80,11 @@ export function Home(props: {
           account={account}
           now={props.now}
           copied={props.copiedId === account.id}
+          revealed={props.revealedId === account.id}
           dragged={drag?.id === account.id}
           movable={!searching}
           onCopy={() => props.onCopy(account)}
+          onReveal={() => props.onReveal(account)}
           onOpen={() => props.onOpen(account)}
         />
       ))}
@@ -77,16 +92,11 @@ export function Home(props: {
   );
 
   return (
-    <div className={`home ${drag ? "dragging" : ""} ${drag?.over ? "into-folder" : ""}`}>
+    <div className={`home ${drag ? "dragging" : ""} ${drag?.over ? "into-folder" : ""}`} data-view={shown.listView}>
       <header className="topbar">
         <AppMark />
         <div className="topbar-actions">
-          {!searching && (
-            <>
-              <IconButton icon="search" label="Search (Ctrl+F)" onClick={() => onSearch("")} />
-              <IconButton icon="folderPlus" label="New folder" onClick={() => setDialog("new")} />
-            </>
-          )}
+          {!searching && <IconButton icon="search" label="Search (Ctrl+F)" onClick={() => onSearch("")} />}
           <IconButton icon="lock" label="Lock" onClick={() => void api.lock()} />
           <IconButton icon="settings" label="Settings" onClick={props.onSettings} />
         </div>
@@ -109,8 +119,16 @@ export function Home(props: {
           </div>
         ) : (
           <div className="hero">
-            <h1>Authenticator</h1>
-            <p className="muted">Your 2FA codes, encrypted on this PC.</p>
+            <div>
+              <h1>Authenticator</h1>
+              <p className="muted">Your 2FA codes, encrypted on this PC.</p>
+            </div>
+            <IconButton icon="folderPlus" label="New folder" onClick={() => setDialog("new")} />
+            <IconButton
+              icon={VIEWS[viewAt]!.icon}
+              label={`View: ${VIEWS[viewAt]!.name}. Change to ${nextView.name.toLowerCase()}`}
+              onClick={() => props.onView(nextView.view)}
+            />
           </div>
         )}
 
@@ -166,7 +184,7 @@ export function Home(props: {
             aria-hidden="true"
             style={{ translate: `${drag.start.x}px ${drag.start.y}px`, width: drag.width }}
           >
-            {draggedAccount && <RowContent account={draggedAccount} now={props.now} copied={false} />}
+            {draggedAccount && <RowContent account={draggedAccount} now={props.now} copied={false} revealed={props.revealedId === drag.id} />}
             {draggedFolder && (
               <span className="folder-name">
                 <Icon name="folder" />
@@ -207,9 +225,11 @@ function Row(props: {
   account: Code;
   now: number;
   copied: boolean;
+  revealed: boolean;
   dragged: boolean;
   movable: boolean;
   onCopy: () => void;
+  onReveal: () => void;
   onOpen: () => void;
 }) {
   const { account, copied, movable } = props;
@@ -218,28 +238,29 @@ function Row(props: {
   return (
     <li className={`card ${state}`} data-item="account" data-id={account.id}>
       {movable && <Grip />}
-      <button
+      <CodeButton
         className="copy"
-        onClick={props.onCopy}
+        onCopy={props.onCopy}
+        onReveal={props.onReveal}
         aria-label={`Copy code for ${name} ${account.issuer && account.label}`}
-        aria-keyshortcuts={movable ? MOVE_KEYS : undefined}
-        title="Copy code"
+        aria-keyshortcuts={movable ? `Shift+Enter ${MOVE_KEYS}` : "Shift+Enter"}
       >
-        <RowContent account={account} now={props.now} copied={copied} />
-      </button>
+        <RowContent account={account} now={props.now} copied={copied} revealed={props.revealed} />
+      </CodeButton>
       <IconButton icon="chevron" label={`Details for ${name}`} onClick={props.onOpen} className="open" />
     </li>
   );
 }
 
-function RowContent({ account, now, copied }: { account: Code; now: number; copied: boolean }) {
+function RowContent(props: { account: Code; now: number; copied: boolean; revealed: boolean }) {
+  const { account, now, copied } = props;
   return (
     <>
       <ServiceLogo service={nameOf(account)} />
       <span className="who">
         <span className="name">{nameOf(account)}</span>
         {account.issuer && account.label && <span className="label">{account.label}</span>}
-        <span className="digits">{spaced(account.code)}</span>
+        <Digits account={account} revealed={props.revealed} />
       </span>
       <Ring left={secondsLeft(account, now)} period={account.period} done={copied} />
     </>

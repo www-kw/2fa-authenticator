@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountPage } from "./AccountPage";
 import { AddPage, ReviewImport, SetupKeyPage } from "./AddPage";
-import { api, errorText, type Code, type Folder, type ImportPreview, type Layout, type Listing } from "./api";
+import { api, errorText, type Code, type Folder, type ImportPreview, type Layout, type Listing, type ListView } from "./api";
 import { BackupCodesPage } from "./BackupCodesPage";
 import { BackupPage } from "./BackupPage";
 import { Home } from "./Home";
@@ -16,6 +16,7 @@ type View =
   | { name: "account" | "backupCodes"; id: string };
 
 const TOUCH_EVERY_MS = 10_000;
+const REVEAL_MS = 15_000;
 
 export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   const [listing, setListing] = useState<Listing | null>(null);
@@ -25,6 +26,8 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   const [search, setSearch] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  /** The one account whose code is shown instead of asterisks. */
+  const [revealedId, setRevealedId] = useState("");
   const homeScroll = useRef(0);
 
   const reload = useCallback(async () => {
@@ -74,6 +77,13 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
     return () => clearTimeout(timer);
   }, [copiedId]);
 
+  useEffect(() => {
+    if (!revealedId) return;
+    const timer = setTimeout(() => setRevealedId(""), REVEAL_MS);
+    return () => clearTimeout(timer);
+  }, [revealedId]);
+  const reveal = (id: string) => setRevealedId((now) => (now === id ? "" : id));
+
   const open = (next: View) => slide("forward", () => setView(next));
   const back = (next: View) => slide("back", () => setView(next));
   const goHome = () => back({ name: "home" });
@@ -121,6 +131,16 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
     }
   }
 
+  async function changeView(listView: ListView) {
+    setListing((now) => now && { ...now, listView });
+    try {
+      await api.setSettings({ ...(await api.getSettings()), listView });
+    } catch (e) {
+      setToast(errorText(e));
+      await reload();
+    }
+  }
+
   async function copy(account: Code) {
     try {
       const seconds = await api.copyCode(account.id);
@@ -141,9 +161,12 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           now={now}
           search={search}
           copiedId={copiedId}
+          revealedId={revealedId}
           scroll={homeScroll}
           onSearch={setSearch}
           onCopy={(a) => void copy(a)}
+          onReveal={({ id }) => reveal(id)}
+          onView={(listView) => void changeView(listView)}
           onOpen={({ id }) => open({ name: "account", id })}
           onAdd={() => open({ name: "add" })}
           onSettings={() => open({ name: "settings" })}
@@ -171,8 +194,10 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           folders={listing?.folders ?? []}
           now={now}
           copied={copiedId === account.id}
+          revealed={revealedId === account.id}
           onBack={goHome}
           onCopy={() => void copy(account)}
+          onReveal={() => reveal(account.id)}
           onCopySecret={() => void copySecret(account.id)}
           onBackupCodes={() => open({ name: "backupCodes", id: account.id })}
           onFolder={(folderId) => {

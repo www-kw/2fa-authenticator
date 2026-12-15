@@ -3,6 +3,23 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.3.0 - 2026-12-15
+
+### Added
+
+- Codes show as asterisks. Double-click to show one for 15 seconds. One click still copies.
+- Standard, compact and grid views.
+- An installer, which needs no administrator rights.
+
+### Changed
+
+- The Add button is at the bottom right, and New folder is beside the title.
+- The window is narrower and can't be resized or maximized.
+
+### Fixed
+
+- The first click after dragging an account was sometimes ignored.
+
 ## 0.2.0 - 2026-12-15
 
 **Vault file version 3.** Your vault is upgraded the first time this version saves it. Version 0.1.0 can't open it after

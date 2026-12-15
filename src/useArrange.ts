@@ -190,6 +190,8 @@ export function useArrange(listing: Listing, enabled: boolean, onArrange: (layou
     const end = (drop: boolean) => {
       release();
       if (!grab) return;
+      // The click that ends a drag comes right away, or not at all if the row moved.
+      setTimeout(() => (justDragged.current = false));
       const target = aim(kind, id, pointer);
       const origin = root.current!.getBoundingClientRect();
       const { x, y } = corner();

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, errorText, type Code, type Folder } from "./api";
-import { nameOf, secondsLeft, spaced } from "./format";
+import { CodeButton, Digits } from "./CodeButton";
+import { nameOf, secondsLeft } from "./format";
 import { Icon } from "./icons";
 import { ServiceLogo } from "./ServiceLogo";
 import { ErrorText, Field, IconButton, Modal, Page, Ring, SecretForm } from "./ui";
@@ -20,8 +21,10 @@ export function AccountPage(props: {
   folders: Folder[];
   now: number;
   copied: boolean;
+  revealed: boolean;
   onBack: () => void;
   onCopy: () => void;
+  onReveal: () => void;
   onCopySecret: () => void;
   onBackupCodes: () => void;
   onFolder: (folderId: string | null) => void;
@@ -49,10 +52,16 @@ export function AccountPage(props: {
         {account.issuer && account.label && <p className="muted">{account.label}</p>}
       </div>
 
-      <button className={copied ? "card big-code copied" : "card big-code"} onClick={props.onCopy} title="Copy code">
-        <span className="digits">{spaced(account.code)}</span>
+      <CodeButton
+        className={copied ? "card big-code copied" : "card big-code"}
+        aria-label="Copy code"
+        aria-keyshortcuts="Shift+Enter"
+        onCopy={props.onCopy}
+        onReveal={props.onReveal}
+      >
+        <Digits account={account} revealed={props.revealed} />
         <Ring left={secondsLeft(account, props.now)} period={account.period} done={copied} />
-      </button>
+      </CodeButton>
 
       <div className="tiles">
         <button className="card tile" onClick={props.onCopy}>

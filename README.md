@@ -12,7 +12,7 @@ Run these from the project folder. In PowerShell, use `npm.cmd` if `npm` is bloc
 | `npm run tauri dev` | Runs the app with live reload |
 | `npm test` | Runs the Rust tests |
 | `npm run tauri build -- --no-bundle` | Builds `src-tauri/target/release/twofa-authenticator.exe` |
-| `npm run tauri build` | Also builds an installer (downloads NSIS the first time) |
+| `npm run tauri build` | Also builds the installer in `src-tauri/target/release/bundle/nsis` (downloads NSIS the first time) |
 
 Debug builds use a separate vault if `TWOFA_VAULT_DIR` is set. Without it they open your real vault.
 
@@ -22,6 +22,9 @@ Debug builds use a separate vault if `TWOFA_VAULT_DIR` is set. Without it they o
 
 There is no password recovery. Save a backup from Settings > Backup and restore, and keep the file and its password
 somewhere other than this PC.
+
+Uninstalling keeps the vault unless you tick "Also delete my vault". That text is set in
+`src-tauri/installer/English.nsh`.
 
 ## How it is protected
 
@@ -48,7 +51,7 @@ somewhere other than this PC.
 
 1. Change `version` in `src-tauri/Cargo.toml`. It is set nowhere else, and Settings shows it.
 2. Describe the changes in `CHANGELOG.md`.
-3. Run `npm run tauri build -- --no-bundle`, which also updates `Cargo.lock`, then `npm test`.
+3. Run `npm run tauri build`, which also updates `Cargo.lock`, then `npm test`.
 4. Commit, then tag the commit: `git tag -a v0.2.0 -m "Version 0.2.0"`.
 
 ## Vault file versions

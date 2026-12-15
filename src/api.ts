@@ -23,8 +23,11 @@ export interface Folder {
   collapsed: boolean;
 }
 
+export type ListView = "standard" | "compact" | "grid";
+
 /** Both lists are in the order they are shown. */
 export interface Listing {
+  listView: ListView;
   folders: Folder[];
   accounts: Code[];
 }
@@ -48,6 +51,7 @@ export interface ImportPreview {
 export interface Settings {
   autoLockMinutes: number;
   clipboardSeconds: number;
+  listView: ListView;
 }
 
 export interface NewAccount {
