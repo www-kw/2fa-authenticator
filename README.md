@@ -1,0 +1,46 @@
+# 2FA Authenticator
+
+An offline TOTP authenticator for Windows, built with Tauri 2, Rust, React and TypeScript.
+
+## Commands
+
+Run these from the project folder. In PowerShell, use `npm.cmd` if `npm` is blocked by the script policy.
+
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs the exact locked npm packages |
+| `npm run tauri dev` | Runs the app with live reload |
+| `npm test` | Runs the Rust tests |
+| `npm run tauri build -- --no-bundle` | Builds `src-tauri/target/release/twofa-authenticator.exe` |
+| `npm run tauri build` | Also builds an installer (downloads NSIS the first time) |
+
+Debug builds use a separate vault if `TWOFA_VAULT_DIR` is set. Without it they open your real vault.
+
+## Where data lives
+
+`%LOCALAPPDATA%\local.twofa.authenticator\vault.2fa`
+
+There is no password recovery. Save a backup from Settings, and keep the file and its password somewhere other than
+this PC.
+
+## How it is protected
+
+- **Vault and backups:** Argon2id (128 MiB, 3 passes) derives the key and XChaCha20-Poly1305 encrypts the file. The
+  byte layout is documented in `src-tauri/src/vault.rs`.
+- **Interface:** treated as untrusted. It receives names and current codes, never stored keys. It can call only the
+  commands listed in `src-tauri/capabilities/main.json`, and cannot load remote content, navigate away or open windows.
+- **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
+- **Clipboard:** copied codes are kept out of clipboard history and cloud sync, then cleared.
+- **Screen:** the window is hidden from most screenshots and screen sharing.
+
+## What it does not protect against
+
+- Malware on the PC, which could log the master password or read memory while the vault is unlocked.
+- Phishing sites that ask for a code.
+- Someone replacing the vault file with an older copy of itself.
+- Traces in memory that cannot be wiped, such as passwords typed into the WebView or memory paged to disk.
+
+## Adding a command
+
+Update all three, or Tauri will refuse the call: the handler in `src-tauri/src/lib.rs`, the list in
+`src-tauri/build.rs`, and the permissions in `src-tauri/capabilities/main.json`.

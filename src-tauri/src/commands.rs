@@ -1,0 +1,203 @@
+//! The only functions the interface can call. Each is also listed in build.rs
+//! and granted in capabilities/main.json.
+//!
+//! Never hold the session lock while showing a dialog or capturing the screen:
+//! the main thread takes the same lock when Windows is locked.
+
+use std::{path::PathBuf, time::Duration};
+
+use serde::{Deserialize, Serialize};
+use tauri::{Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+use zeroize::Zeroizing;
+
+use crate::{
+    clipboard::CodeClipboard,
+    error::{Error, Result},
+    import::{self, Imported},
+    otp::{Account, Algorithm, Secret},
+    session::{unix_now, CodeView, ImportView},
+    vault::{self, Settings},
+    AppState,
+};
+
+type Password = Zeroizing<String>;
+
+#[derive(Serialize)]
+pub struct Status {
+    exists: bool,
+    unlocked: bool,
+}
+
+#[tauri::command(async)]
+pub fn status(state: State<'_, AppState>) -> Status {
+    let session = state.session();
+    Status { exists: session.vault_exists(), unlocked: session.is_unlocked() }
+}
+
+#[tauri::command(async)]
+pub fn create_vault(state: State<'_, AppState>, password: Password) -> Result<()> {
+    state.session().create(&password)
+}
+
+#[tauri::command(async)]
+pub fn unlock(state: State<'_, AppState>, password: Password) -> Result<()> {
+    state.session().unlock(&password)
+}
+
+#[tauri::command(async)]
+pub fn lock(window: WebviewWindow) {
+    crate::lock_now(window.app_handle());
+}
+
+#[tauri::command(async)]
+pub fn touch(state: State<'_, AppState>) -> Result<()> {
+    state.session().touch()
+}
+
+#[tauri::command(async)]
+pub fn list_codes(state: State<'_, AppState>) -> Result<Vec<CodeView>> {
+    state.session().codes(unix_now())
+}
+
+/// Returns how many seconds until the clipboard is cleared.
+#[tauri::command(async)]
+pub fn copy_code(state: State<'_, AppState>, clipboard: State<'_, CodeClipboard>, id: String) -> Result<u32> {
+    let (code, seconds) = {
+        let mut session = state.session();
+        (session.code(&id, unix_now())?, session.settings()?.clipboard_seconds)
+    };
+    clipboard.copy(code, Duration::from_secs(seconds.into()))?;
+    Ok(seconds)
+}
+
+#[derive(Deserialize)]
+pub struct NewAccount {
+    issuer: String,
+    label: String,
+    secret: Zeroizing<String>,
+    algorithm: Algorithm,
+    digits: u32,
+    period: u64,
+}
+
+/// A pasted `otpauth://` link is staged for review; a plain key is saved at once.
+#[tauri::command(async)]
+pub fn add_account(state: State<'_, AppState>, account: NewAccount) -> Result<Option<ImportView>> {
+    if import::is_otp_uri(&account.secret) {
+        let found = import::parse_uri(&account.secret)?;
+        return state.session().stage(found).map(Some);
+    }
+    let secret = Secret::from_base32(&account.secret)?;
+    let account =
+        Account::new(&account.issuer, &account.label, secret, account.algorithm, account.digits, account.period)?;
+    state.session().add(account).map(|_| None)
+}
+
+#[tauri::command(async)]
+pub fn rename_account(state: State<'_, AppState>, id: String, issuer: String, label: String) -> Result<()> {
+    state.session().rename(&id, &issuer, &label)
+}
+
+#[tauri::command(async)]
+pub fn delete_account(state: State<'_, AppState>, id: String) -> Result<()> {
+    state.session().delete(&id)
+}
+
+#[tauri::command(async)]
+pub fn scan_screen(state: State<'_, AppState>) -> Result<ImportView> {
+    state.session().touch()?;
+    let failed = || Error::Platform("The screen could not be captured.".into());
+    let monitors = xcap::Monitor::all().map_err(|_| failed())?;
+    let mut codes = vec![];
+    let mut captured = false;
+    for monitor in monitors {
+        if let Ok(shot) = monitor.capture_image() {
+            captured = true;
+            codes.extend(import::find_qr_codes(&image::imageops::grayscale(&shot)));
+        }
+    }
+    if !captured {
+        return Err(failed());
+    }
+    let found = import::accounts_from_codes(&codes)?;
+    state.session().stage(found)
+}
+
+fn pick_file(window: &WebviewWindow, title: &str, filter: &str, extensions: &[&str]) -> Result<Option<PathBuf>> {
+    let picked =
+        window.dialog().file().set_parent(window).set_title(title).add_filter(filter, extensions).blocking_pick_file();
+    picked.map(|p| p.into_path().map_err(|_| Error::invalid("That file cannot be used."))).transpose()
+}
+
+/// `None` means the user closed the file dialog.
+#[tauri::command(async)]
+pub fn scan_image(window: WebviewWindow, state: State<'_, AppState>) -> Result<Option<ImportView>> {
+    state.session().touch()?;
+    let Some(path) = pick_file(&window, "Choose a QR code image", "Images", &["png", "jpg", "jpeg", "bmp", "webp"])?
+    else {
+        return Ok(None);
+    };
+    let image = import::load_image(&vault::read(&path)?)?;
+    let found = import::accounts_from_codes(&import::find_qr_codes(&image.to_luma8()))?;
+    state.session().stage(found).map(Some)
+}
+
+#[tauri::command(async)]
+pub fn confirm_import(state: State<'_, AppState>, selected: Vec<usize>) -> Result<usize> {
+    state.session().confirm_import(&selected)
+}
+
+#[tauri::command(async)]
+pub fn cancel_import(state: State<'_, AppState>) {
+    state.session().cancel_import();
+}
+
+#[tauri::command(async)]
+pub fn get_settings(state: State<'_, AppState>) -> Result<Settings> {
+    state.session().settings()
+}
+
+#[tauri::command(async)]
+pub fn set_settings(state: State<'_, AppState>, settings: Settings) -> Result<()> {
+    state.session().set_settings(settings)
+}
+
+#[tauri::command(async)]
+pub fn change_password(state: State<'_, AppState>, current: Password, new: Password) -> Result<()> {
+    state.session().change_password(&current, &new)
+}
+
+/// Returns false if the user closed the save dialog.
+#[tauri::command(async)]
+pub fn export_backup(window: WebviewWindow, state: State<'_, AppState>, password: Password) -> Result<bool> {
+    let bytes = state.session().export(&password)?;
+    let picked = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Save encrypted backup")
+        .set_file_name("authenticator.2fabackup")
+        .add_filter("2FA backup", &["2fabackup"])
+        .blocking_save_file();
+    let Some(picked) = picked else { return Ok(false) };
+    let path = picked.into_path().map_err(|_| Error::invalid("That location cannot be used."))?;
+    if state.session().is_vault_path(&path) {
+        return Err(Error::invalid("Choose another location: that is the app's own vault file."));
+    }
+    vault::write_atomic(&path, &bytes)?;
+    Ok(true)
+}
+
+#[tauri::command(async)]
+pub fn import_backup(window: WebviewWindow, state: State<'_, AppState>, password: Password) -> Result<Option<ImportView>> {
+    state.session().touch()?;
+    let Some(path) = pick_file(&window, "Choose a backup", "2FA backup", &["2fabackup", "2fa"])? else {
+        return Ok(None);
+    };
+    let (_, data) = vault::open(&vault::read(&path)?, &password)?;
+    if data.accounts.is_empty() {
+        return Err(Error::invalid("That backup contains no accounts."));
+    }
+    state.session().stage(Imported { accounts: data.accounts, notes: vec![] }).map(Some)
+}

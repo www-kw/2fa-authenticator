@@ -1,0 +1,266 @@
+//! Encrypted file format, used for both the vault and backups.
+//!
+//! ```text
+//! magic     8  "2FAVAULT"
+//! version   1  1
+//! m_cost    4  Argon2id memory in KiB, little endian
+//! t_cost    4  Argon2id passes
+//! p_cost    4  Argon2id lanes
+//! salt     16
+//! nonce    24  fresh random value on every save
+//! body      n  XChaCha20-Poly1305(JSON), with every byte above as AAD
+//! ```
+
+use std::{fs, io::Write, path::Path};
+
+use argon2::{Algorithm as ArgonAlgorithm, Argon2, Params, Version};
+use chacha20poly1305::{
+    aead::{Aead, Payload},
+    KeyInit, XChaCha20Poly1305, XNonce,
+};
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+use crate::{
+    error::{Error, Result},
+    otp::{random_bytes, random_id, Account},
+};
+
+const MAGIC: &[u8; 8] = b"2FAVAULT";
+const VERSION: u8 = 1;
+const SALT_LEN: usize = 16;
+const NONCE_LEN: usize = 24;
+const PREFIX_LEN: usize = 8 + 1 + 12 + SALT_LEN;
+const HEADER_LEN: usize = PREFIX_LEN + NONCE_LEN;
+const MAX_FILE_LEN: u64 = 32 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KdfCost {
+    pub memory_kib: u32,
+    pub passes: u32,
+    pub lanes: u32,
+}
+
+impl KdfCost {
+    pub const DEFAULT: Self = Self { memory_kib: 128 * 1024, passes: 3, lanes: 1 };
+
+    /// Bounds what an untrusted header can make us allocate or compute.
+    fn check(self) -> Result<Self> {
+        let ok = (8..=1024 * 1024).contains(&self.memory_kib)
+            && (1..=20).contains(&self.passes)
+            && (1..=8).contains(&self.lanes);
+        ok.then_some(self).ok_or(Error::Format)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub auto_lock_minutes: u32,
+    pub clipboard_seconds: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { auto_lock_minutes: 5, clipboard_seconds: 20 }
+    }
+}
+
+impl Settings {
+    pub fn check(self) -> Result<Self> {
+        if !(1..=60).contains(&self.auto_lock_minutes) || !(5..=120).contains(&self.clipboard_seconds) {
+            return Err(Error::invalid("That setting is out of range."));
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct VaultData {
+    #[serde(default)]
+    pub settings: Settings,
+    pub accounts: Vec<Account>,
+}
+
+/// A derived key plus the header fields needed to derive it again.
+pub struct VaultKey {
+    key: Zeroizing<[u8; 32]>,
+    salt: [u8; SALT_LEN],
+    cost: KdfCost,
+}
+
+impl VaultKey {
+    pub fn create(password: &str, cost: KdfCost) -> Result<Self> {
+        Self::derive(password, random_bytes()?, cost)
+    }
+
+    fn derive(password: &str, salt: [u8; SALT_LEN], cost: KdfCost) -> Result<Self> {
+        let params = Params::new(cost.memory_kib, cost.passes, cost.lanes, Some(32)).map_err(|_| Error::Format)?;
+        let mut key = Zeroizing::new([0u8; 32]);
+        Argon2::new(ArgonAlgorithm::Argon2id, Version::V0x13, params)
+            .hash_password_into(password.as_bytes(), &salt, &mut key[..])
+            .map_err(|_| Error::Platform("The key could not be derived.".into()))?;
+        Ok(Self { key, salt, cost })
+    }
+
+    fn cipher(&self) -> XChaCha20Poly1305 {
+        XChaCha20Poly1305::new_from_slice(&self.key[..]).expect("key is 32 bytes")
+    }
+
+    pub fn seal(&self, data: &VaultData) -> Result<Vec<u8>> {
+        // Sized up front so growing the buffer does not leave plaintext copies behind.
+        let mut plain = Zeroizing::new(Vec::with_capacity(1024 + data.accounts.len() * 4096));
+        serde_json::to_writer(&mut *plain, data).map_err(|_| Error::Format)?;
+
+        let nonce: [u8; NONCE_LEN] = random_bytes()?;
+        let mut out = Vec::with_capacity(HEADER_LEN + plain.len() + 16);
+        out.extend_from_slice(MAGIC);
+        out.push(VERSION);
+        for value in [self.cost.memory_kib, self.cost.passes, self.cost.lanes] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.salt);
+        out.extend_from_slice(&nonce);
+        let body = self
+            .cipher()
+            .encrypt(&XNonce::from(nonce), Payload { msg: &plain, aad: &out })
+            .map_err(|_| Error::Platform("Encryption failed.".into()))?;
+        out.extend_from_slice(&body);
+        Ok(out)
+    }
+}
+
+pub fn open(file: &[u8], password: &str) -> Result<(VaultKey, VaultData)> {
+    if file.len() < HEADER_LEN || &file[..8] != MAGIC {
+        return Err(Error::Format);
+    }
+    if file[8] != VERSION {
+        return Err(Error::Version);
+    }
+    let word = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().expect("four bytes"));
+    let cost = KdfCost { memory_kib: word(9), passes: word(13), lanes: word(17) }.check()?;
+    let salt = file[21..PREFIX_LEN].try_into().expect("salt length");
+    let nonce: [u8; NONCE_LEN] = file[PREFIX_LEN..HEADER_LEN].try_into().expect("nonce length");
+
+    let key = VaultKey::derive(password, salt, cost)?;
+    let plain = key
+        .cipher()
+        .decrypt(&XNonce::from(nonce), Payload { msg: &file[HEADER_LEN..], aad: &file[..HEADER_LEN] })
+        .map(Zeroizing::new)
+        .map_err(|_| Error::Decrypt)?;
+    let data = serde_json::from_slice(&plain).map_err(|_| Error::Format)?;
+    Ok((key, data))
+}
+
+pub fn read(path: &Path) -> Result<Vec<u8>> {
+    if fs::metadata(path)?.len() > MAX_FILE_LEN {
+        return Err(Error::invalid("That file is too large."));
+    }
+    Ok(fs::read(path)?)
+}
+
+/// Writes to a temporary file, flushes it to disk, then swaps it in, so a crash
+/// leaves either the old file or the new one.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().ok_or_else(|| Error::invalid("That location cannot be used."))?;
+    fs::create_dir_all(dir)?;
+    let temp = dir.join(format!(".{}.tmp", random_id()?));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    Ok(result?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::otp::{Algorithm, Secret};
+
+    const FAST: KdfCost = KdfCost { memory_kib: 64, passes: 1, lanes: 1 };
+
+    fn sealed() -> Vec<u8> {
+        let secret = Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap();
+        let account = Account::new("GitHub", "me", secret, Algorithm::Sha1, 6, 30).unwrap();
+        let data = VaultData { accounts: vec![account], ..Default::default() };
+        VaultKey::create("correct horse", FAST).unwrap().seal(&data).unwrap()
+    }
+
+    #[test]
+    fn round_trip() {
+        let (_, data) = open(&sealed(), "correct horse").unwrap();
+        assert_eq!(data.accounts[0].issuer, "GitHub");
+        assert_eq!(data.accounts[0].secret, Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap());
+    }
+
+    #[test]
+    fn wrong_password_fails() {
+        assert!(matches!(open(&sealed(), "wrong horse"), Err(Error::Decrypt)));
+    }
+
+    #[test]
+    fn any_changed_byte_is_detected() {
+        let good = sealed();
+        for i in 0..good.len() {
+            let mut bad = good.clone();
+            bad[i] ^= 1;
+            // Flipping a high byte of the memory cost asks for up to 1 GiB; the
+            // dedicated cost tests cover those fields.
+            if (9..21).contains(&i) {
+                continue;
+            }
+            assert!(open(&bad, "correct horse").is_err(), "byte {i}");
+        }
+        let mut cheaper = good.clone();
+        cheaper[9..13].copy_from_slice(&32u32.to_le_bytes());
+        assert!(matches!(open(&cheaper, "correct horse"), Err(Error::Decrypt)));
+    }
+
+    #[test]
+    fn truncated_files_fail_cleanly() {
+        let good = sealed();
+        for len in 0..good.len() {
+            assert!(open(&good[..len], "correct horse").is_err());
+        }
+    }
+
+    #[test]
+    fn hostile_kdf_costs_are_refused_before_allocating() {
+        for at in [9, 13, 17] {
+            let mut bad = sealed();
+            bad[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(matches!(open(&bad, "correct horse"), Err(Error::Format)));
+        }
+    }
+
+    #[test]
+    fn names_and_keys_are_not_visible_in_the_file() {
+        let file = sealed();
+        for needle in [&b"GitHub"[..], b"JBSWY3DPEHPK3PXP", b"Hello!"] {
+            assert!(!file.windows(needle.len()).any(|w| w == needle));
+        }
+    }
+
+    #[test]
+    fn each_save_uses_a_new_nonce() {
+        let key = VaultKey::create("correct horse", FAST).unwrap();
+        let (a, b) = (key.seal(&VaultData::default()).unwrap(), key.seal(&VaultData::default()).unwrap());
+        assert_ne!(a[PREFIX_LEN..HEADER_LEN], b[PREFIX_LEN..HEADER_LEN]);
+    }
+
+    #[test]
+    fn atomic_write_replaces_and_leaves_no_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("v");
+        write_atomic(&path, b"one").unwrap();
+        write_atomic(&path, b"two").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"two");
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+}

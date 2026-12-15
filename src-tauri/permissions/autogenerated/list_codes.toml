@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-codes"
+description = "Enables the list_codes command without any pre-configured scope."
+commands.allow = ["list_codes"]
+
+[[permission]]
+identifier = "deny-list-codes"
+description = "Denies the list_codes command without any pre-configured scope."
+commands.deny = ["list_codes"]
