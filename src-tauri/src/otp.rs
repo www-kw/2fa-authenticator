@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 use crate::{
     backup_codes::BackupCode,
     error::{Error, Result},
+    logo::Logo,
 };
 
 /// A shared TOTP key. Wiped on drop, and never printed.
@@ -105,6 +106,9 @@ pub struct Account {
     /// Added in file version 3.
     #[serde(default)]
     pub folder_id: Option<String>,
+    /// Added in file version 4. Without one, the logo is picked from the name.
+    #[serde(default)]
+    pub logo: Option<Logo>,
 }
 
 const MAX_NAME_CHARS: usize = 200;
@@ -150,6 +154,7 @@ impl Account {
             backup_codes: vec![],
             added_at: Some(unix_now()),
             folder_id: None,
+            logo: None,
         })
     }
 

@@ -608,6 +608,14 @@ form {
   right: 5px;
 }
 
+.search.in-dialog {
+  margin: 0;
+}
+
+.search.in-dialog input {
+  padding-right: 14px;
+}
+
 .codes {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -993,6 +1001,7 @@ button.toggle:hover:not(:disabled) {
 
 .logo svg {
   width: 56%;
+  height: auto;
 }
 
 .logo.large {
@@ -1000,6 +1009,169 @@ button.toggle:hover:not(:disabled) {
   height: 84px;
   border-radius: 23px;
   font-size: 36px;
+}
+
+.logo.small {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+/* One of the plain icons, chosen by hand. */
+.logo.glyph {
+  background: #2b2646;
+  color: #c9bcff;
+}
+
+.logo.glyph svg {
+  width: 62%;
+}
+
+/* The user's own picture. White behind it, as most logos are drawn for a light page. */
+.logo.picture {
+  /* Not a grid, in which the picture's height would follow its own shape. */
+  display: block;
+  overflow: hidden;
+  background: #fff;
+}
+
+.logo.picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Choosing a logo */
+
+button.logo-edit {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 23px;
+  background: none;
+}
+
+.logo-edit .badge {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: #2b2646;
+  color: #c9bcff;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.logo-edit:hover .badge {
+  background: var(--violet-deep);
+  color: #fff;
+}
+
+.logo-ways {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.logo-ways button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.logo-ways button > svg,
+.logo-row > svg {
+  width: 26px;
+  color: #c9bcff;
+}
+
+.logo-ways button[aria-pressed="true"],
+button.logo-choice[aria-pressed="true"] {
+  border-color: var(--violet);
+}
+
+.logo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 6px;
+  max-height: 252px;
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+button.logo-choice {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 15px;
+  background: none;
+}
+
+button.logo-choice:hover:not(:disabled) {
+  background: var(--card-hover);
+}
+
+.logo-choice .logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+
+.logo-grid p {
+  grid-column: 1 / -1;
+  padding: 10px 0;
+}
+
+.logo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo-row > span:not(.logo) {
+  flex: 1;
+}
+
+/* The accounts a new folder starts with. */
+.pick-accounts {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pick-accounts legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.pick-accounts .review {
+  max-height: 222px;
+  overflow-y: auto;
+}
+
+.pick-accounts .review label {
+  padding: 8px 12px;
+}
+
+.pick-accounts .review label > span:last-child {
+  flex: 1;
 }
 
 .who {
@@ -1495,6 +1667,69 @@ button.has-news::after {
   font-size: 12.5px;
 }
 
+/* The account's setup key, for another app to scan. Black on white, as scanners expect. */
+.qr {
+  width: min(100%, 250px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.qr path {
+  fill: #000;
+}
+
+/* Settings: what is in the vault */
+
+.overview {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.overview dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  text-align: center;
+}
+
+.overview dl div {
+  display: grid;
+  align-content: start;
+  padding: 11px 4px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 4.5%);
+}
+
+.overview dd {
+  margin: 0;
+  font:
+    600 26px/1.2 "Segoe UI Variable Display",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+
+.overview dt {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.overview p {
+  text-align: center;
+  font-size: 13px;
+}
+
 /* Backup codes */
 
 .backup-codes {
@@ -1628,6 +1863,25 @@ dialog::backdrop {
   border-radius: 999px;
   background: #221e38;
   box-shadow: 0 10px 34px rgb(0 0 0 / 55%);
+  /* Slides up from below the window, and stays put while pages slide sideways. */
+  animation: toast-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  view-transition-name: toast;
+}
+
+.toast.leaving {
+  animation: toast-out 0.22s cubic-bezier(0.6, 0, 0.8, 0.3) both;
+}
+
+@keyframes toast-in {
+  from {
+    translate: 0 calc(100% + 40px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    translate: 0 calc(100% + 40px);
+  }
 }
 
 /* Centered in the space beside the round button. */
@@ -1697,7 +1951,9 @@ dialog::backdrop {
     transition: none;
   }
 
-  .scan-line {
+  .scan-line,
+  .toast,
+  .toast.leaving {
     animation: none;
   }
 }

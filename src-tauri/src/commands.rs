@@ -16,8 +16,10 @@ use crate::{
     clipboard::CodeClipboard,
     error::{Error, Result},
     import::{self, Imported},
+    logo::Logo,
     otp::{unix_now, Account, Algorithm, Secret},
-    session::{ImportResult, ImportView, Layout, VaultView},
+    qr::{self, QrView},
+    session::{ImportResult, ImportView, Layout, LogoTarget, VaultView},
     update::{self, UpdateView},
     vault::{self, Settings},
     AppState,
@@ -117,9 +119,37 @@ pub fn copy_secret(state: State<'_, AppState>, clipboard: State<'_, CodeClipboar
     Ok(seconds)
 }
 
+/// Returns the setup key as a QR code, for the window that shows it so that
+/// another authenticator app can scan it.
 #[tauri::command(async)]
-pub fn create_folder(state: State<'_, AppState>, name: String) -> Result<()> {
-    state.session().create_folder(&name)
+pub fn account_qr(state: State<'_, AppState>, id: String) -> Result<QrView> {
+    let link = state.session().setup_link(&id)?;
+    qr::draw(&link)
+}
+
+/// The accounts named are moved into the new folder.
+#[tauri::command(async)]
+pub fn create_folder(state: State<'_, AppState>, name: String, accounts: Vec<String>) -> Result<()> {
+    state.session().create_folder(&name, &accounts)
+}
+
+/// Sets one of the interface's own logos by name, or the automatic one with `None`.
+#[tauri::command(async)]
+pub fn set_logo(state: State<'_, AppState>, target: LogoTarget, name: Option<String>) -> Result<()> {
+    let logo = name.as_deref().map(Logo::builtin).transpose()?;
+    state.session().set_logo(&target, logo)
+}
+
+/// Lets the user pick a picture as the logo. Returns false if they closed the file dialog.
+#[tauri::command(async)]
+pub fn choose_logo_image(window: WebviewWindow, state: State<'_, AppState>, target: LogoTarget) -> Result<bool> {
+    state.session().touch()?;
+    let Some(path) = pick_file(&window, "Choose a logo", "Images", IMAGE_TYPES)? else {
+        return Ok(false);
+    };
+    let logo = Logo::from_image(&vault::read(&path)?)?;
+    state.session().set_logo(&target, Some(logo))?;
+    Ok(true)
 }
 
 #[tauri::command(async)]
@@ -142,7 +172,7 @@ pub fn arrange(state: State<'_, AppState>, layout: Layout) -> Result<()> {
     state.session().arrange(&layout)
 }
 
-/// The one command that returns stored secrets, for the window that shows them.
+/// Returns stored secrets, for the window that shows them.
 #[tauri::command(async)]
 pub fn get_backup_codes(state: State<'_, AppState>, id: String) -> Result<Vec<BackupCode>> {
     state.session().backup_codes(&id)
@@ -214,6 +244,8 @@ pub fn scan_screen(state: State<'_, AppState>) -> Result<ImportView> {
     state.session().stage(found)
 }
 
+const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp"];
+
 fn pick_file(window: &WebviewWindow, title: &str, filter: &str, extensions: &[&str]) -> Result<Option<PathBuf>> {
     let picked =
         window.dialog().file().set_parent(window).set_title(title).add_filter(filter, extensions).blocking_pick_file();
@@ -224,8 +256,7 @@ fn pick_file(window: &WebviewWindow, title: &str, filter: &str, extensions: &[&s
 #[tauri::command(async)]
 pub fn scan_image(window: WebviewWindow, state: State<'_, AppState>) -> Result<Option<ImportView>> {
     state.session().touch()?;
-    let Some(path) = pick_file(&window, "Choose a QR code image", "Images", &["png", "jpg", "jpeg", "bmp", "webp"])?
-    else {
+    let Some(path) = pick_file(&window, "Choose a QR code image", "Images", IMAGE_TYPES)? else {
         return Ok(None);
     };
     let image = import::load_image(&vault::read(&path)?)?;

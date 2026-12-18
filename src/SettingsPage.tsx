@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type Settings, type Update } from "./api";
+import { api, errorText, type Listing, type Settings, type Update } from "./api";
 import { Icon } from "./icons";
 import { ErrorText, Page } from "./ui";
 import { UpdateCard } from "./UpdateCard";
@@ -7,7 +7,41 @@ import { UpdateCard } from "./UpdateCard";
 const AUTO_LOCK = [1, 2, 5, 10, 15, 30, 60];
 const CLIPBOARD = [10, 20, 30, 60, 120];
 
+const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+
+/** What is in the vault, at a glance. */
+function Overview({ listing }: { listing: Listing }) {
+  const { accounts, folders } = listing;
+  const codesLeft = accounts.reduce((sum, a) => sum + a.backupCodesUnused, 0);
+  const without = accounts.filter((a) => a.backupCodes === 0).length;
+  const stats = [
+    { value: accounts.length, label: accounts.length === 1 ? "Account" : "Accounts" },
+    { value: folders.length, label: folders.length === 1 ? "Folder" : "Folders" },
+    { value: codesLeft, label: codesLeft === 1 ? "Backup code left" : "Backup codes left" },
+  ];
+  return (
+    <section className="card overview" aria-label="Overview">
+      <dl>
+        {stats.map((stat) => (
+          <div key={stat.label}>
+            <dd>{stat.value}</dd>
+            <dt>{stat.label}</dt>
+          </div>
+        ))}
+      </dl>
+      {accounts.length > 0 && (
+        <p className="muted">
+          {without === 0
+            ? "Every account has backup codes saved."
+            : `${count(without, "account has", "accounts have")} no backup codes saved.`}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function SettingsPage(props: {
+  listing: Listing | null;
   update: Update | null;
   onUpdateChecked: (update: Update | null) => void;
   onBack: () => void;
@@ -35,6 +69,8 @@ export function SettingsPage(props: {
 
   return (
     <Page title="Settings" onBack={props.onBack}>
+      {props.listing && <Overview listing={props.listing} />}
+
       <section className="card prefs">
         {settings && (
           <>

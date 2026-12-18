@@ -61,7 +61,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
     // Opening focuses the close button, and autoFocus has no effect before that.
-    dialog?.querySelector<HTMLInputElement>("form input")?.focus();
+    dialog?.querySelector<HTMLInputElement>("form input, input[type=search]")?.focus();
     return () => dialog?.close();
   }, []);
   return (
@@ -148,7 +148,8 @@ export function SecretForm({
 }: {
   submit: string;
   busyLabel?: string;
-  onSubmit: (read: (name: string) => string) => Promise<void>;
+  /** `readAll` gives every value of a name, such as the checkboxes that are ticked. */
+  onSubmit: (read: (name: string) => string, readAll: (name: string) => string[]) => Promise<void>;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -162,7 +163,10 @@ export function SecretForm({
     setBusy(true);
     setError("");
     try {
-      await onSubmit((name) => String(data.get(name) ?? ""));
+      await onSubmit(
+        (name) => String(data.get(name) ?? ""),
+        (name) => data.getAll(name).map(String),
+      );
       form.reset();
     } catch (e) {
       setError(errorText(e));
@@ -182,6 +186,43 @@ export function SecretForm({
         {busy ? (busyLabel ?? "Working…") : submit}
       </button>
     </form>
+  );
+}
+
+/** Matches the `toast-out` animation. */
+const TOAST_LEAVES_MS = 220;
+
+export interface Message {
+  text: string;
+  /** Goes up with every message, so the same words twice are two messages. */
+  turn: number;
+}
+
+/**
+ * A short message that slides up from the bottom edge and back down. An empty
+ * `text` takes it away. Every new message slides in afresh.
+ */
+export function Toast({ message, className }: { message: Message; className: string }) {
+  const { text, turn } = message;
+  const [shown, setShown] = useState({ text: "", leaving: false, turn: 0 });
+
+  useEffect(() => {
+    if (text) {
+      setShown({ text, leaving: false, turn });
+      return;
+    }
+    // Keeps the words on screen while it slides away.
+    setShown((now) => (now.text ? { ...now, leaving: true } : now));
+    const timer = setTimeout(() => setShown((now) => (now.text ? { ...now, text: "", leaving: false } : now)), TOAST_LEAVES_MS);
+    return () => clearTimeout(timer);
+  }, [text, turn]);
+
+  return (
+    <div role="status">
+      <div key={shown.turn} className={`${className}${shown.leaving ? " leaving" : ""}`} hidden={!shown.text}>
+        {shown.text}
+      </div>
+    </div>
   );
 }
 

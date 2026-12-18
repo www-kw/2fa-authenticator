@@ -3,6 +3,7 @@ import { api, errorText, type Code, type Folder, type Layout, type Listing, type
 import { CodeButton, Digits } from "./CodeButton";
 import { nameOf, secondsLeft } from "./format";
 import { AppMark, Icon, type IconName } from "./icons";
+import { LogoPicker } from "./LogoPicker";
 import { ServiceLogo } from "./ServiceLogo";
 import { ErrorText, Field, IconButton, Modal, Ring, SecretForm } from "./ui";
 import { useArrange } from "./useArrange";
@@ -193,7 +194,7 @@ export function Home(props: {
             {draggedAccount && <RowContent account={draggedAccount} now={props.now} copied={false} revealed={props.revealedId === drag.id} />}
             {draggedFolder && (
               <span className="folder-name">
-                <Icon name="folder" />
+                <FolderLogo folder={draggedFolder} />
                 {draggedFolder.name}
               </span>
             )}
@@ -208,6 +209,8 @@ export function Home(props: {
       {dialog && (
         <FolderDialog
           folder={dialog === "new" ? null : dialog}
+          accounts={listing?.accounts ?? []}
+          folders={listing?.folders ?? []}
           onClose={() => setDialog(null)}
           onDone={(message) => {
             setDialog(null);
@@ -262,7 +265,7 @@ function RowContent(props: { account: Code; now: number; copied: boolean; reveal
   const { account, now, copied } = props;
   return (
     <>
-      <ServiceLogo service={nameOf(account)} />
+      <ServiceLogo service={nameOf(account)} logo={account.logo} />
       <span className="who">
         <span className="name">{nameOf(account)}</span>
         {account.issuer && account.label && <span className="label">{account.label}</span>}
@@ -301,7 +304,7 @@ function FolderSection(props: {
         >
           <Icon name="chevron" size={16} />
           <span className="folder-name">
-            <Icon name="folder" />
+            <FolderLogo folder={folder} />
             {folder.name}
           </span>
           <span className="count" aria-label={count === 1 ? "1 account" : `${count} accounts`}>
@@ -319,9 +322,22 @@ function FolderSection(props: {
   );
 }
 
-function FolderDialog(props: { folder: Folder | null; onClose: () => void; onDone: (message: string) => void }) {
+/** A folder shows a folder icon until the user chooses a logo for it. */
+function FolderLogo({ folder }: { folder: Folder }) {
+  return <ServiceLogo service={folder.name} logo={folder.logo} size="small" fallback={<Icon name="folder" />} />;
+}
+
+function FolderDialog(props: {
+  /** Null makes a new one. */
+  folder: Folder | null;
+  accounts: Code[];
+  folders: Folder[];
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
   const { folder } = props;
   const [error, setError] = useState("");
+  const [pickingLogo, setPickingLogo] = useState(false);
 
   async function remove(id: string) {
     try {
@@ -332,17 +348,65 @@ function FolderDialog(props: { folder: Folder | null; onClose: () => void; onDon
     }
   }
 
+  if (folder && pickingLogo) {
+    return (
+      <LogoPicker
+        title={`Logo for ${folder.name}`}
+        target={{ kind: "folder", id: folder.id }}
+        current={folder.logo}
+        automatic={<Icon name="folder" />}
+        onClose={props.onClose}
+        onDone={props.onDone}
+      />
+    );
+  }
+
   return (
     <Modal title={folder ? "Edit folder" : "New folder"} onClose={props.onClose}>
       <SecretForm
         submit={folder ? "Save" : "Create folder"}
-        onSubmit={async (read) => {
-          if (folder) await api.renameFolder(folder.id, read("name"));
-          else await api.createFolder(read("name"));
-          props.onDone(folder ? "Saved." : "Folder created. Drag accounts into it.");
+        onSubmit={async (read, readAll) => {
+          if (folder) {
+            await api.renameFolder(folder.id, read("name"));
+            return props.onDone("Saved.");
+          }
+          const chosen = readAll("account");
+          await api.createFolder(read("name"), chosen);
+          if (chosen.length === 0) props.onDone("Folder created. Drag accounts into it.");
+          else props.onDone(`Folder created with ${chosen.length === 1 ? "1 account" : `${chosen.length} accounts`}.`);
         }}
       >
         <Field label="Name" name="name" defaultValue={folder?.name} placeholder="Work" autoFocus />
+        {folder && (
+          <div className="logo-row">
+            <FolderLogo folder={folder} />
+            <span>Logo</span>
+            <button type="button" onClick={() => setPickingLogo(true)}>
+              Change
+            </button>
+          </div>
+        )}
+        {!folder && props.accounts.length > 0 && (
+          <fieldset className="pick-accounts">
+            <legend>Accounts to put in it</legend>
+            <div className="review">
+              {props.accounts.map((account) => {
+                const from = props.folders.find((f) => f.id === account.folderId);
+                const details = [account.issuer && account.label, from && `In ${from.name}`].filter(Boolean);
+                return (
+                  <label key={account.id}>
+                    <input type="checkbox" name="account" value={account.id} />
+                    <ServiceLogo service={nameOf(account)} logo={account.logo} size="small" />
+                    <span>
+                      {nameOf(account)}
+                      {details.length > 0 && <small className="muted">{details.join(" · ")}</small>}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
       </SecretForm>
       {folder && (
         <div className="folder-delete">

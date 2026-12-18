@@ -3,7 +3,9 @@ mod clipboard;
 mod commands;
 mod error;
 mod import;
+mod logo;
 mod otp;
+mod qr;
 mod session;
 mod update;
 mod vault;
@@ -98,6 +100,9 @@ pub fn run() {
             commands::rename_account,
             commands::delete_account,
             commands::copy_secret,
+            commands::account_qr,
+            commands::set_logo,
+            commands::choose_logo_image,
             commands::create_folder,
             commands::rename_folder,
             commands::set_folder_collapsed,

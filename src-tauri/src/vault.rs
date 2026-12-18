@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! magic     8  "2FAVAULT"
-//! version   1  3 (1 and 2 are still readable)
+//! version   1  4 (1 to 3 are still readable)
 //! m_cost    4  Argon2id memory in KiB, little endian
 //! t_cost    4  Argon2id passes
 //! p_cost    4  Argon2id lanes
@@ -11,9 +11,10 @@
 //! body      n  XChaCha20-Poly1305(JSON), with every byte above as AAD
 //! ```
 //!
-//! Version 2 added backup codes, and version 3 folders and manual order. The
-//! layout is the same, but older copies of the app would drop what they do not
-//! know when saving, so they have to refuse newer files.
+//! Version 2 added backup codes, version 3 folders and manual order, and
+//! version 4 chosen logos. The layout is the same, but older copies of the app
+//! would drop what they do not know when saving, so they have to refuse newer
+//! files.
 
 use std::{fs, io::Write, path::Path};
 
@@ -27,11 +28,12 @@ use zeroize::Zeroizing;
 
 use crate::{
     error::{Error, Result},
+    logo::Logo,
     otp::{random_bytes, random_id, Account},
 };
 
 const MAGIC: &[u8; 8] = b"2FAVAULT";
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 const OLDEST_READABLE_VERSION: u8 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
@@ -105,6 +107,9 @@ pub struct Folder {
     pub name: String,
     #[serde(default)]
     pub collapsed: bool,
+    /// Added in file version 4. Without one, a folder icon is shown.
+    #[serde(default)]
+    pub logo: Option<Logo>,
 }
 
 /// Folders and accounts are kept in the order they are shown.
@@ -144,8 +149,10 @@ impl VaultKey {
 
     pub fn seal(&self, data: &VaultData) -> Result<Vec<u8>> {
         // Sized up front so growing the buffer does not leave plaintext copies behind.
-        let room: usize = data.accounts.iter().map(|a| 4096 + a.backup_codes.len() * 1024).sum();
-        let mut plain = Zeroizing::new(Vec::with_capacity(1024 + room));
+        let logo = |logo: &Option<Logo>| logo.as_ref().map_or(0, Logo::stored_len);
+        let accounts: usize = data.accounts.iter().map(|a| 4096 + a.backup_codes.len() * 1024 + logo(&a.logo)).sum();
+        let folders: usize = data.folders.iter().map(|f| 1024 + logo(&f.logo)).sum();
+        let mut plain = Zeroizing::new(Vec::with_capacity(1024 + accounts + folders));
         serde_json::to_writer(&mut *plain, data).map_err(|_| Error::Format)?;
 
         let nonce: [u8; NONCE_LEN] = random_bytes()?;
@@ -261,6 +268,34 @@ mod tests {
         let account = &data.accounts[0];
         assert_eq!((account.issuer.as_str(), account.backup_codes.len()), ("GitHub", 2));
         assert!(account.added_at.is_some() && account.folder_id.is_none() && data.folders.is_empty());
+    }
+
+    /// Written by the app before logos could be chosen.
+    const VERSION_3_FILE: &str = "MkZBVkFVTFQDQAAAAAEAAAABAAAAjvxxuOetAYDnUdbfRsoAToCq/EKKYAtdVq8g8GpBsrfGBqB5efXvTlqsWNNV673KmrB5UpFp0RCJJXamXaXKKMs00pyyFEqP+SUZBb/ueTRu8LLcrR2fUrdPhTS0SXD8gHtbF6TwLqubwdq6r6QbIfxNZi6IoDsRMTuuF6CeMYwzSm61zZiq61gp3bperFv3xWWOBAoHaWsCBZIxjRGWNPbJBEzrkvtjew8+S3zLhuC3cgSeXylhJ/7NGvTC+09HBaEhvQZz++g0hzmH3ydFAKRQS10SVn9IegDDlf347ME3XM/swuz9e8qu1MGmF2AOJijug+yFhp4DQxDfOnwEnRcoOehOMWkYsh7YHJbwuEOEW7UwgyHjZVOiWmzz+Fc4WsjWm2u7xIXTXtwoRyMDzrP7nkm/BacYClmnTjblvx9IW3VoQnMy5MDQkDHf5VV+AIPURZng0HEXLJffS5+12Pm3ApcNwf3R0+LgRFIr58MmjLLrVwrv4Mm2OK+EnCSQA1e8f4zGHcpuKLHtppKJUeuo86ZEnxUuohruLHGNgzY8mLk=";
+
+    #[test]
+    fn version_3_files_still_open_with_their_folders_and_settings() {
+        let file = data_encoding::BASE64.decode(VERSION_3_FILE.as_bytes()).unwrap();
+        assert_eq!(file[8], 3);
+        let (key, data) = open(&file, "correct horse").unwrap();
+        let (account, folder) = (&data.accounts[0], &data.folders[0]);
+        assert_eq!((account.issuer.as_str(), account.folder_id.as_deref()), ("GitHub", Some(folder.id.as_str())));
+        assert!(folder.name == "Work" && folder.collapsed && folder.logo.is_none() && account.logo.is_none());
+        assert_eq!((data.settings.list_view, data.settings.check_updates), (ListView::Grid, false));
+        assert_eq!(key.seal(&data).unwrap()[8], VERSION);
+    }
+
+    #[test]
+    fn chosen_logos_are_saved() {
+        let secret = Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap();
+        let mut account = Account::new("Example", "me", secret, Algorithm::Sha1, 6, 30).unwrap();
+        account.logo = Some(Logo::Image("a".repeat(100_000)));
+        let folder = Folder { id: "f".into(), name: "Work".into(), collapsed: false, logo: Some(Logo::Builtin("icon-home".into())) };
+        let data = VaultData { folders: vec![folder], accounts: vec![account], ..Default::default() };
+        let file = VaultKey::create("correct horse", FAST).unwrap().seal(&data).unwrap();
+        let (_, opened) = open(&file, "correct horse").unwrap();
+        assert_eq!(opened.accounts[0].logo, data.accounts[0].logo);
+        assert_eq!(opened.folders[0].logo, Some(Logo::Builtin("icon-home".into())));
     }
 
     #[test]

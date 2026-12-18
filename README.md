@@ -35,10 +35,11 @@ Uninstalling keeps the vault unless you tick "Also delete my vault". That text i
 
 - **Vault and backups:** Argon2id (128 MiB, 3 passes) derives the key and XChaCha20-Poly1305 encrypts the file. The
   byte layout is documented in `src-tauri/src/vault.rs`.
-- **Interface:** treated as untrusted. It receives names and current codes, never secret keys: copying a
-  key happens in Rust, and the asterisks shown for it are always the same length. Backup codes are the one
-  stored secret it can ask for, one account at a time, so that it can show them. It can call only the
-  commands listed in `src-tauri/capabilities/main.json`, and cannot load remote content, navigate away or open windows.
+- **Interface:** treated as untrusted. It receives names and current codes, and never a secret key as text: copying a
+  key happens in Rust, and the asterisks shown for it are always the same length. It can ask for two stored secrets,
+  one account at a time, because showing them is the point: backup codes, and the QR code of an account's setup key,
+  which anyone who sees it can scan. It can call only the commands listed in `src-tauri/capabilities/main.json`, and
+  cannot load remote content, navigate away or open windows.
 - **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
 - **Clipboard:** copied codes and keys are kept out of clipboard history and cloud sync, then cleared.
 - **Updates:** the app downloads one small file from this repository's latest GitHub release, after you unlock, to
@@ -94,12 +95,17 @@ files, because they would drop what they don't know about.
 | 1 | Accounts |
 | 2 | Backup codes |
 | 3 | Folders and manual order |
+| 4 | Chosen logos |
 
 ## Logos
 
 Service logos come from [Simple Icons](https://simpleicons.org) and are bundled, so showing one never uses the network.
 They are trademarks of their owners and are used only to identify your accounts. To add one, edit
 `src/ServiceLogo.tsx`.
+
+A logo is picked from the account's name unless you choose one, for an account or a folder. A picture of your own is
+decoded in Rust and drawn again at 128 pixels or less, and only that copy is kept, inside the vault. The interface
+never sees the file you picked.
 
 ## Adding a command
 

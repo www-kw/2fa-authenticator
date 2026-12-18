@@ -12,7 +12,8 @@ use zeroize::Zeroizing;
 use crate::{
     backup_codes::{self, BackupCode},
     error::{Error, Result},
-    import::Imported,
+    import::{otp_uri, Imported},
+    logo::Logo,
     otp::{clean_name, random_id, Account, Algorithm},
     vault::{self, Folder, KdfCost, ListView, Settings, VaultData, VaultKey},
 };
@@ -35,6 +36,8 @@ pub struct Session {
 }
 
 /// What the interface sees. Deliberately has no secret key or backup code.
+/// Those leave only through `backup_codes` and `setup_link`, one account at
+/// a time, when the user asks to see them.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeView {
@@ -49,6 +52,7 @@ pub struct CodeView {
     backup_codes_unused: usize,
     added_at: Option<u64>,
     folder_id: Option<String>,
+    logo: Option<Logo>,
 }
 
 #[derive(Serialize)]
@@ -64,6 +68,14 @@ pub struct VaultView {
 pub struct Placement {
     id: String,
     folder_id: Option<String>,
+}
+
+/// What a chosen logo belongs to.
+#[derive(Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
+pub enum LogoTarget {
+    Account(String),
+    Folder(String),
 }
 
 /// The complete order of folders and accounts, as shown.
@@ -88,12 +100,13 @@ fn reorder<T>(items: &mut Vec<T>, ids: &[&String], id_of: impl Fn(&T) -> &String
     Ok(())
 }
 
-/// The id of the folder with this name, which is created if needed.
-fn folder_named(folders: &mut Vec<Folder>, name: &str) -> Result<String> {
-    if let Some(found) = folders.iter().find(|f| f.name.to_lowercase() == name.to_lowercase()) {
+/// The id of the folder with the same name as `wanted`, which is created if needed.
+fn folder_like(folders: &mut Vec<Folder>, wanted: &Folder) -> Result<String> {
+    if let Some(found) = folders.iter().find(|f| f.name.to_lowercase() == wanted.name.to_lowercase()) {
         return Ok(found.id.clone());
     }
-    let folder = Folder { id: random_id()?, name: clean_name(name), collapsed: false };
+    let logo = wanted.logo.clone().filter(Logo::is_valid);
+    let folder = Folder { id: random_id()?, name: clean_name(&wanted.name), collapsed: false, logo };
     let id = folder.id.clone();
     folders.push(folder);
     Ok(id)
@@ -235,18 +248,37 @@ impl Session {
             backup_codes_unused: a.backup_codes.iter().filter(|c| !c.used).count(),
             added_at: a.added_at,
             folder_id: a.folder_id.clone(),
+            logo: a.logo.clone(),
         };
         let data = &self.unlocked()?.data;
         Ok(VaultView { list_view: data.settings.list_view, folders: data.folders.clone(), accounts: data.accounts.iter().map(view).collect() })
     }
 
-    pub fn create_folder(&mut self, name: &str) -> Result<()> {
+    /// The accounts named are moved into the new folder.
+    pub fn create_folder(&mut self, name: &str, accounts: &[String]) -> Result<()> {
         self.change(|data| {
             if data.folders.len() >= MAX_FOLDERS {
                 return Err(Error::invalid(format!("You can have up to {MAX_FOLDERS} folders.")));
             }
             let name = folder_name(name, &data.folders, None)?;
-            data.folders.push(Folder { id: random_id()?, name, collapsed: false });
+            let id = random_id()?;
+            for wanted in accounts {
+                let account = data.accounts.iter_mut().find(|a| a.id == *wanted).ok_or(Error::NotFound)?;
+                account.folder_id = Some(id.clone());
+            }
+            data.folders.push(Folder { id, name, collapsed: false, logo: None });
+            Ok(())
+        })
+    }
+
+    /// `None` goes back to the automatic logo.
+    pub fn set_logo(&mut self, target: &LogoTarget, logo: Option<Logo>) -> Result<()> {
+        self.change(|data| {
+            let slot = match target {
+                LogoTarget::Account(id) => &mut data.accounts.iter_mut().find(|a| a.id == *id).ok_or(Error::NotFound)?.logo,
+                LogoTarget::Folder(id) => &mut data.folders.iter_mut().find(|f| f.id == *id).ok_or(Error::NoFolder)?.logo,
+            };
+            *slot = logo;
             Ok(())
         })
     }
@@ -298,6 +330,13 @@ impl Session {
     pub fn secret(&mut self, id: &str) -> Result<Zeroizing<String>> {
         let state = self.unlocked_mut()?;
         state.data.accounts.iter().find(|a| a.id == id).map(|a| a.secret.to_base32()).ok_or(Error::NotFound)
+    }
+
+    /// The link another authenticator app needs to add this account. It holds
+    /// the secret key, and is only for drawing the QR code the user asked for.
+    pub fn setup_link(&mut self, id: &str) -> Result<Zeroizing<String>> {
+        let state = self.unlocked_mut()?;
+        state.data.accounts.iter().find(|a| a.id == id).map(otp_uri).ok_or(Error::NotFound)
     }
 
     pub fn code(&mut self, id: &str, now: u64) -> Result<String> {
@@ -424,9 +463,10 @@ impl Session {
                 }
                 // A restored backup can carry an id that is already in use.
                 account.id = random_id()?;
+                account.logo = account.logo.take().filter(Logo::is_valid);
                 // Folder ids differ between vaults, so match on the name.
                 account.folder_id = match folders.iter().find(|f| Some(&f.id) == account.folder_id.as_ref()) {
-                    Some(wanted) => Some(folder_named(&mut data.folders, &wanted.name)?),
+                    Some(wanted) => Some(folder_like(&mut data.folders, wanted)?),
                     None => None,
                 };
                 data.accounts.push(account);
@@ -657,9 +697,9 @@ mod tests {
         for name in ["a", "b", "c"] {
             s.add(account(name, name.as_bytes())).unwrap();
         }
-        s.create_folder("Work").unwrap();
-        s.create_folder("Home").unwrap();
-        assert!(s.create_folder(" work ").is_err() && s.create_folder("  ").is_err());
+        s.create_folder("Work", &[]).unwrap();
+        s.create_folder("Home", &[]).unwrap();
+        assert!(s.create_folder(" work ", &[]).is_err() && s.create_folder("  ", &[]).is_err());
 
         let view = s.view(0).unwrap();
         let ids: Vec<_> = view.accounts.iter().map(|a| a.id.clone()).collect();
@@ -715,22 +755,87 @@ mod tests {
         for name in ["x", "y"] {
             a.add(account(name, name.as_bytes())).unwrap();
         }
-        a.create_folder("Work").unwrap();
-        a.create_folder("New").unwrap();
+        a.create_folder("Work", &[]).unwrap();
+        a.create_folder("New", &[]).unwrap();
         let view = a.view(0).unwrap();
         let accounts = (0..2)
             .map(|i| Placement { id: view.accounts[i].id.clone(), folder_id: Some(view.folders[i].id.clone()) })
             .collect();
         a.arrange(&Layout { folders: view.folders.iter().map(|f| f.id.clone()).collect(), accounts }).unwrap();
-        let (_, data) = vault::open(&a.export("the backup password").unwrap(), "the backup password").unwrap();
+        a.set_logo(&LogoTarget::Folder(view.folders[1].id.clone()), Some(Logo::Builtin("icon-home".into()))).unwrap();
+        a.set_logo(&LogoTarget::Account(view.accounts[0].id.clone()), Some(Logo::Builtin("github".into()))).unwrap();
+        let (_, mut data) = vault::open(&a.export("the backup password").unwrap(), "the backup password").unwrap();
+        // A backup file can come from anywhere, so a logo in it that makes no sense is dropped.
+        data.accounts[1].logo = Some(Logo::Builtin("<script>".into()));
 
         let mut b = session(&two);
         b.create(PW).unwrap();
-        b.create_folder("work").unwrap();
+        b.create_folder("work", &[]).unwrap();
         b.stage(Imported { accounts: data.accounts, folders: data.folders, ..Default::default() }).unwrap();
         b.confirm_import(&[0, 1]).unwrap();
         assert_eq!(order(&b), [("x".into(), Some("work".into())), ("y".into(), Some("New".into()))]);
-        assert_eq!(b.view(0).unwrap().folders.len(), 2);
+        let view = b.view(0).unwrap();
+        assert_eq!(view.folders.len(), 2);
+        assert_eq!(view.folders[1].logo, Some(Logo::Builtin("icon-home".into())));
+        assert_eq!((&view.accounts[0].logo, &view.accounts[1].logo), (&Some(Logo::Builtin("github".into())), &None));
+    }
+
+    #[test]
+    fn a_new_folder_can_take_accounts_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        for name in ["a", "b", "c"] {
+            s.add(account(name, name.as_bytes())).unwrap();
+        }
+        let ids: Vec<_> = s.view(0).unwrap().accounts.iter().map(|a| a.id.clone()).collect();
+        s.create_folder("Old", &ids[..2]).unwrap();
+        s.create_folder("Work", &[ids[2].clone(), ids[0].clone()]).unwrap();
+        let pair = |a: &str, f: &str| (a.to_string(), Some(f.to_string()));
+        assert_eq!(order(&s), [pair("a", "Work"), pair("b", "Old"), pair("c", "Work")]);
+
+        // An account that is gone stops the whole thing: no half-made folder.
+        assert!(matches!(s.create_folder("Broken", &[ids[1].clone(), "missing".into()]), Err(Error::NotFound)));
+        assert_eq!(s.view(0).unwrap().folders.len(), 2);
+        assert_eq!(order(&s)[1], pair("b", "Old"));
+    }
+
+    #[test]
+    fn logos_can_be_chosen_and_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        s.add(account("a", b"k")).unwrap();
+        s.create_folder("Work", &[]).unwrap();
+        let view = s.view(0).unwrap();
+        let (account, folder) = (LogoTarget::Account(view.accounts[0].id.clone()), LogoTarget::Folder(view.folders[0].id.clone()));
+        s.set_logo(&account, Some(Logo::Builtin("github".into()))).unwrap();
+        s.set_logo(&folder, Some(Logo::Builtin("icon-home".into()))).unwrap();
+        s.lock();
+        assert!(matches!(s.set_logo(&account, None), Err(Error::Locked)));
+        s.unlock(PW).unwrap();
+        let view = s.view(0).unwrap();
+        assert_eq!(view.accounts[0].logo, Some(Logo::Builtin("github".into())));
+        assert_eq!(view.folders[0].logo, Some(Logo::Builtin("icon-home".into())));
+        s.set_logo(&account, None).unwrap();
+        assert_eq!(s.view(0).unwrap().accounts[0].logo, None);
+        assert!(matches!(s.set_logo(&LogoTarget::Account("x".into()), None), Err(Error::NotFound)));
+        assert!(matches!(s.set_logo(&LogoTarget::Folder("x".into()), None), Err(Error::NoFolder)));
+    }
+
+    #[test]
+    fn the_setup_link_holds_the_key_and_needs_an_unlocked_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        s.stage(parse_uri("otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP&digits=8").unwrap()).unwrap();
+        s.confirm_import(&[0]).unwrap();
+        let id = s.view(0).unwrap().accounts[0].id.clone();
+        let link = s.setup_link(&id).unwrap();
+        assert_eq!(link.as_str(), "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA1&digits=8&period=30");
+        assert!(matches!(s.setup_link("wrong id"), Err(Error::NotFound)));
+        s.lock();
+        assert!(matches!(s.setup_link(&id), Err(Error::Locked)));
     }
 
     #[test]

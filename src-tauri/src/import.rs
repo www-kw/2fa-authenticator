@@ -1,8 +1,9 @@
-//! Parses `otpauth://` links, Google Authenticator exports, and QR images.
+//! Parses `otpauth://` links, Google Authenticator exports, and QR images, and
+//! writes the link for one account.
 
 use data_encoding::{BASE64, BASE64_NOPAD};
 use image::{DynamicImage, GrayImage};
-use percent_encoding::percent_decode_str;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use url::Url;
 use zeroize::Zeroizing;
 
@@ -72,6 +73,37 @@ fn parse_otpauth(url: &Url) -> Result<Account> {
 
 fn split_label(text: &str) -> (&str, &str) {
     text.split_once(':').unwrap_or(("", text))
+}
+
+/// Everything is escaped in a name except letters, digits and `-._~`.
+const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+
+/// The setup link for an account, which other authenticator apps read from a
+/// QR code. It holds the secret key.
+pub fn otp_uri(account: &Account) -> Zeroizing<String> {
+    let encode = |text: &str| utf8_percent_encode(text, ESCAPED).to_string();
+    let (issuer, label) = (encode(&account.issuer), encode(&account.label));
+    let secret = account.secret.to_base32();
+    let algorithm = match account.algorithm {
+        Algorithm::Sha1 => "SHA1",
+        Algorithm::Sha256 => "SHA256",
+        Algorithm::Sha512 => "SHA512",
+    };
+    // Sized up front so growing does not leave copies of the key behind.
+    let mut uri = Zeroizing::new(String::with_capacity(128 + 2 * issuer.len() + label.len() + secret.len()));
+    uri.push_str("otpauth://totp/");
+    // Apps expect a name here, so the service stands in for a missing one.
+    match (issuer.is_empty(), label.is_empty()) {
+        (false, false) => uri.extend([issuer.as_str(), ":", label.as_str()]),
+        (false, true) => uri.push_str(&issuer),
+        (true, _) => uri.push_str(&label),
+    }
+    uri.extend(["?secret=", secret.as_str()]);
+    if !issuer.is_empty() {
+        uri.extend(["&issuer=", issuer.as_str()]);
+    }
+    uri.extend(["&algorithm=", algorithm, "&digits=", &account.digits.to_string(), "&period=", &account.period.to_string()]);
+    uri
 }
 
 fn parse_migration(url: &Url) -> Result<Imported> {
@@ -302,6 +334,28 @@ mod tests {
         let a = parse_uri("otpauth://totp/GitHub%3Ame?secret=jbswy3dpehpk3pxp").unwrap().accounts.remove(0);
         assert_eq!((a.issuer.as_str(), a.label.as_str()), ("GitHub", "me"));
         assert_eq!((a.algorithm, a.digits, a.period), (Algorithm::Sha1, 6, 30));
+    }
+
+    #[test]
+    fn a_written_link_reads_back_as_the_same_account() {
+        let secret = || Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap();
+        for (issuer, label, algorithm, digits, period) in [
+            ("GitHub", "me@example.com", Algorithm::Sha1, 6, 30),
+            ("ACME & Co / Österreich", "jöhn doe+tag?x=1#y", Algorithm::Sha256, 8, 60),
+            ("", "only a name", Algorithm::Sha512, 7, 45),
+        ] {
+            let account = Account::new(issuer, label, secret(), algorithm, digits, period).unwrap();
+            let uri = otp_uri(&account);
+            assert!(uri.is_ascii() && !uri.contains(' ') && !uri.contains('+'), "{issuer}");
+            let back = parse_uri(&uri).unwrap().accounts.remove(0);
+            assert_eq!((back.issuer.as_str(), back.label.as_str()), (issuer, label));
+            assert!(back.same_codes_as(&account));
+        }
+        let uri = otp_uri(&Account::new("GitHub", "me", secret(), Algorithm::Sha1, 6, 30).unwrap());
+        assert_eq!(uri.as_str(), "otpauth://totp/GitHub:me?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA1&digits=6&period=30");
+        // With no account name, the service is used for both.
+        let nameless = otp_uri(&Account::new("GitHub", "", secret(), Algorithm::Sha1, 6, 30).unwrap());
+        assert!(nameless.starts_with("otpauth://totp/GitHub?secret="));
     }
 
     #[test]

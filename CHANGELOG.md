@@ -3,6 +3,23 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.5.0 - 2026-12-18
+
+**Vault file version 4.** Your vault is upgraded the first time this version saves it. Version 0.4.0 and older can't
+open it after that.
+
+### Added
+
+- A QR code button on each account's page, so another authenticator app can scan the account in. The code closes by
+  itself after a minute.
+- Ticking the accounts to put in a folder while creating it.
+- Choosing the logo of an account or folder: one of the built-in logos and icons, or a picture of your own.
+- An overview at the top of Settings: accounts, folders and backup codes left.
+
+### Changed
+
+- Messages at the bottom of the window slide in and out.
+
 ## 0.4.0 - 2026-12-18
 
 ### Added

@@ -9,7 +9,7 @@ import { layoutOf, placeAccount } from "./layout";
 import { PasswordPage } from "./PasswordPage";
 import { SettingsPage } from "./SettingsPage";
 import { slide } from "./slide";
-import { RingGradient } from "./ui";
+import { RingGradient, Toast, type Message } from "./ui";
 
 type View =
   | { name: "home" | "add" | "key" | "settings" | "backup" | "password" }
@@ -27,7 +27,8 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   const [view, setView] = useState<View>({ name: "home" });
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [search, setSearch] = useState<string | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setMessage] = useState<Message>({ text: "", turn: 0 });
+  const setToast = useCallback((text: string) => setMessage((now) => ({ text, turn: now.turn + 1 })), []);
   const [copiedId, setCopiedId] = useState("");
   /** The one account whose code is shown instead of asterisks. */
   const [revealedId, setRevealedId] = useState("");
@@ -81,10 +82,10 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   }, [onLocked]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast.text) return;
     const timer = setTimeout(() => setToast(""), 4000);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, setToast]);
 
   useEffect(() => {
     if (!copiedId) return;
@@ -201,6 +202,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
       {view.name === "key" && <SetupKeyPage onBack={() => back({ name: "add" })} onAdded={done} onReview={setPreview} />}
       {view.name === "settings" && (
         <SettingsPage
+          listing={listing}
           update={update}
           onUpdateChecked={setUpdate}
           onBack={goHome}
@@ -238,9 +240,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
       )}
 
       {preview && <ReviewImport preview={preview} onClose={() => setPreview(null)} onDone={done} />}
-      <div className={view.name === "home" ? "toast beside-fab" : "toast"} role="status" hidden={!toast}>
-        {toast}
-      </div>
+      <Toast message={toast} className={view.name === "home" ? "toast beside-fab" : "toast"} />
     </>
   );
 }

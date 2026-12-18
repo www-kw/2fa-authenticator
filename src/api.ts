@@ -15,12 +15,36 @@ export interface Code {
   /** Unix seconds, or null for accounts saved before this was recorded. */
   addedAt: number | null;
   folderId: string | null;
+  /** Chosen by the user. Without one, the logo is picked from the name. */
+  logo: Logo | null;
+}
+
+/**
+ * A chosen logo: the name of one built into this interface, or a small PNG as
+ * base64, which the Rust side drew itself from a picture the user picked.
+ */
+export interface Logo {
+  kind: "builtin" | "image";
+  value: string;
+}
+
+export interface LogoTarget {
+  kind: "account" | "folder";
+  id: string;
 }
 
 export interface Folder {
   id: string;
   name: string;
   collapsed: boolean;
+  /** Without one, a folder icon is shown. */
+  logo: Logo | null;
+}
+
+/** The dark squares of a QR code as one SVG path, on a grid of `size` by `size`. */
+export interface QrCode {
+  size: number;
+  path: string;
 }
 
 export type ListView = "standard" | "compact" | "grid";
@@ -74,9 +98,10 @@ export interface NewAccount {
 }
 
 /**
- * Every call the Rust side accepts. Secret keys are never returned: copySecret
- * copies one without it passing through here. Backup codes are returned only by
- * getBackupCodes.
+ * Every call the Rust side accepts. Secret keys are not returned as text:
+ * copySecret copies one without it passing through here. Two calls do return
+ * secrets, for one account at a time, because their whole purpose is to show
+ * them: getBackupCodes, and accountQr, whose picture holds the secret key.
  */
 export const api = {
   version: getVersion,
@@ -92,7 +117,13 @@ export const api = {
   listCodes: () => invoke<Listing>("list_codes"),
   copyCode: (id: string) => invoke<number>("copy_code", { id }),
   copySecret: (id: string) => invoke<number>("copy_secret", { id }),
-  createFolder: (name: string) => invoke<void>("create_folder", { name }),
+  accountQr: (id: string) => invoke<QrCode>("account_qr", { id }),
+  /** `name` is one of this interface's own logos, or null for the automatic one. */
+  setLogo: (target: LogoTarget, name: string | null) => invoke<void>("set_logo", { target, name }),
+  /** Opens a file dialog. Resolves to false if the user closed it. */
+  chooseLogoImage: (target: LogoTarget) => invoke<boolean>("choose_logo_image", { target }),
+  /** The accounts named are moved into the new folder. */
+  createFolder: (name: string, accounts: string[]) => invoke<void>("create_folder", { name, accounts }),
   renameFolder: (id: string, name: string) => invoke<void>("rename_folder", { id, name }),
   setFolderCollapsed: (id: string, collapsed: boolean) =>
     invoke<void>("set_folder_collapsed", { id, collapsed }),

@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { api, errorText, type Code, type Folder } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, errorText, type Code, type Folder, type QrCode } from "./api";
 import { CodeButton, Digits } from "./CodeButton";
 import { nameOf, secondsLeft } from "./format";
 import { Icon } from "./icons";
+import { LogoPicker } from "./LogoPicker";
 import { ServiceLogo } from "./ServiceLogo";
 import { ErrorText, Field, IconButton, Modal, Page, Ring, SecretForm } from "./ui";
 
@@ -10,6 +11,9 @@ import { ErrorText, Field, IconButton, Modal, Page, Ring, SecretForm } from "./u
 const MASK = "*".repeat(20);
 
 const ALGORITHMS = { SHA1: "SHA-1", SHA256: "SHA-256", SHA512: "SHA-512" };
+
+/** Long enough to scan with a phone, short enough not to be left on screen. */
+const QR_SHOWN_MS = 60_000;
 
 function backupCodesText({ backupCodes, backupCodesUnused }: Code) {
   if (backupCodes === 0) return "None saved";
@@ -32,9 +36,9 @@ export function AccountPage(props: {
   onDeleted: (message: string) => void;
 }) {
   const { account, copied } = props;
-  const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "qr" | "logo" | "delete" | null>(null);
   const name = nameOf(account);
-  const close = () => setDialog(null);
+  const close = useCallback(() => setDialog(null), []);
 
   return (
     <Page
@@ -42,12 +46,18 @@ export function AccountPage(props: {
       actions={
         <>
           <IconButton icon="edit" label="Rename" onClick={() => setDialog("edit")} />
+          <IconButton icon="qr" label="Show QR code" onClick={() => setDialog("qr")} />
           <IconButton icon="trash" label="Delete" onClick={() => setDialog("delete")} className="danger" />
         </>
       }
     >
       <div className="identity">
-        <ServiceLogo service={name} large />
+        <button className="logo-edit" aria-label="Change logo" title="Change logo" onClick={() => setDialog("logo")}>
+          <ServiceLogo service={name} logo={account.logo} size="large" />
+          <span className="badge">
+            <Icon name="edit" size={14} />
+          </span>
+        </button>
         <h1>{name}</h1>
         {account.issuer && account.label && <p className="muted">{account.label}</p>}
       </div>
@@ -140,8 +150,63 @@ export function AccountPage(props: {
           </SecretForm>
         </Modal>
       )}
+      {dialog === "qr" && <QrDialog account={account} onClose={close} />}
+      {dialog === "logo" && (
+        <LogoPicker
+          title={`Logo for ${name}`}
+          target={{ kind: "account", id: account.id }}
+          current={account.logo}
+          automatic={<ServiceLogo service={name} size="small" />}
+          onClose={close}
+          onDone={(message) => {
+            close();
+            props.onSaved(message);
+          }}
+        />
+      )}
       {dialog === "delete" && <DeleteDialog account={account} onClose={close} onDeleted={props.onDeleted} />}
     </Page>
+  );
+}
+
+/** Shows the account's setup key as a QR code, so another authenticator app can add it. */
+function QrDialog({ account, onClose }: { account: Code; onClose: () => void }) {
+  const [qr, setQr] = useState<QrCode | null>(null);
+  const [error, setError] = useState("");
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useEffect(() => {
+    let wanted = true;
+    api.accountQr(account.id).then(
+      (found) => wanted && setQr(found),
+      (e) => wanted && setError(errorText(e)),
+    );
+    const timer = setTimeout(() => close.current(), QR_SHOWN_MS);
+    return () => {
+      wanted = false;
+      clearTimeout(timer);
+    };
+  }, [account.id]);
+
+  return (
+    <Modal title={`QR code for ${nameOf(account)}`} onClose={onClose}>
+      <div className="qr">
+        {qr && (
+          <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" role="img" aria-label="QR code">
+            <path d={qr.path} />
+          </svg>
+        )}
+      </div>
+      <p className="muted">
+        Scan it with another authenticator app to add this account there.{" "}
+        <strong>Anyone who scans it gets your codes, so let no one else see it.</strong> It closes after a minute.
+      </p>
+      <ErrorText text={error} />
+      <div className="actions">
+        <button onClick={onClose}>Done</button>
+      </div>
+    </Modal>
   );
 }
 
