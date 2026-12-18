@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "release": "node scripts/release.mjs",
+    "upload": "node scripts/upload.mjs",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml --locked"
   },
   "dependencies": {

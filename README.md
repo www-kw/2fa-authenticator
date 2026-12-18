@@ -14,6 +14,7 @@ Run these from the project folder. In PowerShell, use `npm.cmd` if `npm` is bloc
 | `npm test` | Runs the Rust tests |
 | `npm run tauri build -- --no-bundle` | Builds `src-tauri/target/release/twofa-authenticator.exe` |
 | `npm run release` | Tests, builds and signs the installer, and writes it with `latest.json` to `release/` |
+| `npm run upload` | Publishes those two files as a GitHub release for the version's tag |
 
 A plain `npm run tauri build` stops at the signing step unless the signing key is in `TAURI_SIGNING_PRIVATE_KEY`. Use
 `npm run release`, which reads the key itself.
@@ -64,9 +65,13 @@ Uninstalling keeps the vault unless you tick "Also delete my vault". That text i
 3. Run `npm run release`. It runs the tests, updates `Cargo.lock`, builds and signs the installer, checks the
    signature the way an installed copy would, and writes the installer and `latest.json` to `release/`.
 4. Commit, tag the commit and push both: `git tag -a v0.4.0 -m "Version 0.4.0"`.
-5. On GitHub, create a release from that tag and attach both files from `release/`. Installed copies read
-   `latest.json` from the latest full release, so don't mark it as a pre-release. Until the files are attached,
-   nobody is offered the update.
+5. Run `npm run upload`. It creates the GitHub release for the tag, attaches both files from `release/` and checks
+   that what GitHub now serves is what was built. Until then nobody is offered the update. It needs
+   [GitHub's command-line tool](https://cli.github.com), signed in with `gh auth login`, and it refuses to run if
+   the tag is not the current commit. `npm run upload -- --dry-run` checks everything and uploads nothing.
+
+To do step 5 by hand instead: on GitHub, create a release from the tag and attach both files. Installed copies read
+`latest.json` from the latest full release, so don't mark it as a pre-release.
 
 ### The signing key
 
