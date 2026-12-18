@@ -1,6 +1,7 @@
 # 2FA Authenticator
 
-An offline TOTP authenticator for Windows, built with Tauri 2, Rust, React and TypeScript.
+A TOTP authenticator for Windows, built with Tauri 2, Rust, React and TypeScript. Its only use of the internet is
+checking for its own updates, which can be turned off in Settings.
 
 ## Commands
 
@@ -12,7 +13,10 @@ Run these from the project folder. In PowerShell, use `npm.cmd` if `npm` is bloc
 | `npm run tauri dev` | Runs the app with live reload |
 | `npm test` | Runs the Rust tests |
 | `npm run tauri build -- --no-bundle` | Builds `src-tauri/target/release/twofa-authenticator.exe` |
-| `npm run tauri build` | Also builds the installer in `src-tauri/target/release/bundle/nsis` (downloads NSIS the first time) |
+| `npm run release` | Tests, builds and signs the installer, and writes it with `latest.json` to `release/` |
+
+A plain `npm run tauri build` stops at the signing step unless the signing key is in `TAURI_SIGNING_PRIVATE_KEY`. Use
+`npm run release`, which reads the key itself.
 
 Debug builds use a separate vault if `TWOFA_VAULT_DIR` is set. Without it they open your real vault.
 
@@ -36,6 +40,10 @@ Uninstalling keeps the vault unless you tick "Also delete my vault". That text i
   commands listed in `src-tauri/capabilities/main.json`, and cannot load remote content, navigate away or open windows.
 - **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
 - **Clipboard:** copied codes and keys are kept out of clipboard history and cloud sync, then cleared.
+- **Updates:** the app downloads one small file from this repository's latest GitHub release, after you unlock, to
+  learn whether a newer version exists. It sends nothing about you or your accounts. It installs an update only when
+  you ask, and only if the installer carries a signature made with the key described below, for a version newer than
+  the one running. The interface cannot start a download from anywhere else: the address and the key are built in.
 - **Screen:** the window is hidden from most screenshots and screen sharing. Dragging in the list is drawn inside the
   window, because the preview Windows draws for a normal drag would not be hidden.
 
@@ -45,14 +53,31 @@ Uninstalling keeps the vault unless you tick "Also delete my vault". That text i
 - Phishing sites that ask for a code.
 - Losing the vault: backup codes stored here are lost with it, so keep another copy outside this PC.
 - Someone replacing the vault file with an older copy of itself.
+- Someone who has the update signing key and can also publish to this repository: every copy would accept their
+  update. GitHub alone being compromised is not enough, because the key is not kept there.
 - Traces in memory that cannot be wiped, such as passwords typed into the WebView or memory paged to disk.
 
 ## Releasing a version
 
 1. Change `version` in `src-tauri/Cargo.toml`. It is set nowhere else, and Settings shows it.
-2. Describe the changes in `CHANGELOG.md`.
-3. Run `npm run tauri build`, which also updates `Cargo.lock`, then `npm test`.
-4. Commit, then tag the commit: `git tag -a v0.2.0 -m "Version 0.2.0"`.
+2. Describe the changes in `CHANGELOG.md`. The section for the version becomes the notes shown before updating.
+3. Run `npm run release`. It runs the tests, updates `Cargo.lock`, builds and signs the installer, checks the
+   signature the way an installed copy would, and writes the installer and `latest.json` to `release/`.
+4. Commit, tag the commit and push both: `git tag -a v0.4.0 -m "Version 0.4.0"`.
+5. On GitHub, create a release from that tag and attach both files from `release/`. Installed copies read
+   `latest.json` from the latest full release, so don't mark it as a pre-release. Until the files are attached,
+   nobody is offered the update.
+
+### The signing key
+
+Installed copies accept an update only if it was signed with the key in `~/.tauri/twofa-authenticator.key` (or the
+file named by `TWOFA_SIGNING_KEY`). Its public half is in `src-tauri/tauri.conf.json`.
+
+- Keep it out of the repository and off GitHub. Anyone who has it can sign an update that every copy will accept.
+- Keep a copy somewhere other than this PC. If it is lost, installed copies can never update themselves again: a new
+  key means everyone installs the next version by hand.
+
+Version 0.3.0 and older have no updater and must be updated by running the new installer.
 
 ## Vault file versions
 

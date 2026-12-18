@@ -52,6 +52,16 @@ export interface Settings {
   autoLockMinutes: number;
   clipboardSeconds: number;
   listView: ListView;
+  checkUpdates: boolean;
+}
+
+/** A newer version than this one. */
+export interface Update {
+  version: string;
+  /** Plain text, written by whoever published the release. */
+  notes: string;
+  /** False for a copy that wasn't set up with the installer. */
+  canInstall: boolean;
 }
 
 export interface NewAccount {
@@ -70,6 +80,10 @@ export interface NewAccount {
  */
 export const api = {
   version: getVersion,
+  /** Without `manual`, returns null when the user turned automatic checks off. */
+  checkUpdate: (manual: boolean) => invoke<Update | null>("check_update", { manual }),
+  /** Does not return if it works: the app closes and the installer restarts it. */
+  installUpdate: () => invoke<void>("install_update"),
   status: () => invoke<{ exists: boolean; unlocked: boolean }>("status"),
   createVault: (password: string) => invoke<void>("create_vault", { password }),
   unlock: (password: string) => invoke<void>("unlock", { password }),

@@ -3,6 +3,18 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.4.0 - 2026-12-18
+
+### Added
+
+- Updates. The app asks GitHub for a newer version when you unlock it, tells you, and installs it only when you press
+  Update and restart in Settings. The check can be turned off in Settings.
+
+### Changed
+
+- The app is no longer fully offline: the update check is its one use of the internet. Your accounts and codes are
+  never sent anywhere.
+
 ## 0.3.0 - 2026-12-15
 
 ### Added

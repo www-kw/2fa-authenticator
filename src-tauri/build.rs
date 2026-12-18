@@ -31,6 +31,8 @@ fn main() {
         "change_password",
         "export_backup",
         "import_backup",
+        "check_update",
+        "install_update",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).expect("tauri build script failed");

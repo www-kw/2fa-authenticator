@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
-import { api, errorText, type Settings } from "./api";
+import { api, errorText, type Settings, type Update } from "./api";
 import { Icon } from "./icons";
 import { ErrorText, Page } from "./ui";
+import { UpdateCard } from "./UpdateCard";
 
 const AUTO_LOCK = [1, 2, 5, 10, 15, 30, 60];
 const CLIPBOARD = [10, 20, 30, 60, 120];
 
-export function SettingsPage(props: { onBack: () => void; onBackup: () => void; onPassword: () => void }) {
+export function SettingsPage(props: {
+  update: Update | null;
+  onUpdateChecked: (update: Update | null) => void;
+  onBack: () => void;
+  onBackup: () => void;
+  onPassword: () => void;
+}) {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [version, setVersion] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.version().then(setVersion, () => {});
     api.getSettings().then(setSettings, (e) => setError(errorText(e)));
   }, []);
 
@@ -64,6 +69,19 @@ export function SettingsPage(props: { onBack: () => void; onBackup: () => void; 
                 ))}
               </select>
             </label>
+            <label>
+              <Icon name="refresh" size={22} />
+              <span>
+                Check for updates
+                <small>Asks GitHub when you unlock. Nothing is installed without asking you.</small>
+              </span>
+              <input
+                type="checkbox"
+                className="switch"
+                checked={settings.checkUpdates}
+                onChange={(e) => void save({ ...settings, checkUpdates: e.target.checked })}
+              />
+            </label>
           </>
         )}
         <ErrorText text={error} />
@@ -85,8 +103,9 @@ export function SettingsPage(props: { onBack: () => void; onBackup: () => void; 
         </button>
       </div>
 
+      <UpdateCard update={props.update} onChecked={props.onUpdateChecked} />
+
       <p className="muted footnote">Codes rejected? Check that Windows is set to update its time automatically.</p>
-      {version && <p className="muted footnote">Version {version}</p>}
     </Page>
   );
 }

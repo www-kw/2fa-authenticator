@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountPage } from "./AccountPage";
 import { AddPage, ReviewImport, SetupKeyPage } from "./AddPage";
-import { api, errorText, type Code, type Folder, type ImportPreview, type Layout, type Listing, type ListView } from "./api";
+import { api, errorText, type Code, type Folder, type ImportPreview, type Layout, type Listing, type ListView, type Update } from "./api";
 import { BackupCodesPage } from "./BackupCodesPage";
 import { BackupPage } from "./BackupPage";
 import { Home } from "./Home";
@@ -18,6 +18,9 @@ type View =
 const TOUCH_EVERY_MS = 10_000;
 const REVEAL_MS = 15_000;
 
+/** The version already announced, so unlocking again doesn't repeat it. */
+let announced = "";
+
 export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   const [listing, setListing] = useState<Listing | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -28,7 +31,19 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   const [copiedId, setCopiedId] = useState("");
   /** The one account whose code is shown instead of asterisks. */
   const [revealedId, setRevealedId] = useState("");
+  const [update, setUpdate] = useState<Update | null>(null);
   const homeScroll = useRef(0);
+
+  useEffect(() => {
+    // Being offline, or having checks turned off, is not worth a message.
+    const show = (found: Update | null) => {
+      setUpdate(found);
+      if (!found || announced === found.version) return;
+      announced = found.version;
+      setToast(`Version ${found.version} is available. Open Settings to update.`);
+    };
+    api.checkUpdate(false).then(show, () => {});
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -162,6 +177,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           search={search}
           copiedId={copiedId}
           revealedId={revealedId}
+          updateReady={update !== null}
           scroll={homeScroll}
           onSearch={setSearch}
           onCopy={(a) => void copy(a)}
@@ -169,7 +185,11 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           onView={(listView) => void changeView(listView)}
           onOpen={({ id }) => open({ name: "account", id })}
           onAdd={() => open({ name: "add" })}
-          onSettings={() => open({ name: "settings" })}
+          onSettings={() => {
+            // The notice about a new version would sit on top of the button that installs it.
+            setToast("");
+            open({ name: "settings" });
+          }}
           onArrange={arrange}
           onToggleFolder={(folder) => void toggleFolder(folder)}
           onFoldersChanged={saved}
@@ -181,6 +201,8 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
       {view.name === "key" && <SetupKeyPage onBack={() => back({ name: "add" })} onAdded={done} onReview={setPreview} />}
       {view.name === "settings" && (
         <SettingsPage
+          update={update}
+          onUpdateChecked={setUpdate}
           onBack={goHome}
           onBackup={() => open({ name: "backup" })}
           onPassword={() => open({ name: "password" })}

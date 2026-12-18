@@ -1,8 +1,8 @@
 [package]
 name = "twofa-authenticator"
 # The only place the app's version is set. Tauri reads it from here.
-version = "0.3.0"
-description = "Offline 2FA authenticator for Windows"
+version = "0.4.0"
+description = "2FA authenticator for Windows"
 edition = "2021"
 
 [lib]
@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

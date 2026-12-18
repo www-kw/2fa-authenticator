@@ -5,6 +5,7 @@ mod error;
 mod import;
 mod otp;
 mod session;
+mod update;
 mod vault;
 mod window_guard;
 
@@ -60,7 +61,10 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // Used from Rust only. The interface is granted none of its commands.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(CodeClipboard::default())
+        .manage(update::Updates::default())
         .setup(|app| {
             let handle = app.handle().clone();
             app.manage(AppState(Mutex::new(Session::new(vault_path(&handle)?))));
@@ -113,6 +117,8 @@ pub fn run() {
             commands::change_password,
             commands::export_backup,
             commands::import_backup,
+            commands::check_update,
+            commands::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start the app")

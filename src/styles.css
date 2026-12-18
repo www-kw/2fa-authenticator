@@ -333,6 +333,42 @@ input[type="checkbox"] {
   accent-color: var(--violet-deep);
 }
 
+input.switch {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 12%);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+input.switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+
+input.switch:checked {
+  border-color: transparent;
+  background: var(--violet-deep);
+}
+
+input.switch:checked::before {
+  translate: 18px 0;
+}
+
 input[type="number"] {
   appearance: textfield;
 }
@@ -1394,6 +1430,63 @@ button.big-code:hover:not(:disabled) {
 
 .prefs .error {
   padding: 0 18px 14px;
+}
+
+.update {
+  display: grid;
+  gap: 14px;
+  padding: 15px 18px;
+}
+
+.update-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.update-head span {
+  flex: 1;
+  font-weight: 600;
+}
+
+.update-head small {
+  display: block;
+  font-weight: 400;
+}
+
+.update-notes {
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(0 0 0 / 22%);
+  color: var(--muted);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.selectable {
+  color: var(--text);
+  user-select: text;
+}
+
+/* A dot on a button: something new is behind it. */
+button.has-news {
+  position: relative;
+}
+
+button.has-news::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--violet);
 }
 
 .footnote {

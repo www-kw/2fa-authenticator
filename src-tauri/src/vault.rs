@@ -75,11 +75,18 @@ pub struct Settings {
     pub clipboard_seconds: u32,
     #[serde(default)]
     pub list_view: ListView,
+    /// Vaults saved before this existed have it on.
+    #[serde(default = "yes")]
+    pub check_updates: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { auto_lock_minutes: 5, clipboard_seconds: 20, list_view: ListView::default() }
+        Self { auto_lock_minutes: 5, clipboard_seconds: 20, list_view: ListView::default(), check_updates: true }
     }
 }
 
@@ -254,6 +261,12 @@ mod tests {
         let account = &data.accounts[0];
         assert_eq!((account.issuer.as_str(), account.backup_codes.len()), ("GitHub", 2));
         assert!(account.added_at.is_some() && account.folder_id.is_none() && data.folders.is_empty());
+    }
+
+    #[test]
+    fn settings_saved_by_older_versions_get_the_defaults() {
+        let old: Settings = serde_json::from_str(r#"{"autoLockMinutes":10,"clipboardSeconds":30}"#).unwrap();
+        assert_eq!((old.auto_lock_minutes, old.list_view, old.check_updates), (10, ListView::Standard, true));
     }
 
     #[test]

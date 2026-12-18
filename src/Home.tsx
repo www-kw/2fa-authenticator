@@ -20,6 +20,7 @@ export function Home(props: {
   search: string | null;
   copiedId: string;
   revealedId: string;
+  updateReady: boolean;
   /** Where the list was, so going back returns to the same place. */
   scroll: { current: number };
   onSearch: (text: string | null) => void;
@@ -98,7 +99,12 @@ export function Home(props: {
         <div className="topbar-actions">
           {!searching && <IconButton icon="search" label="Search (Ctrl+F)" onClick={() => onSearch("")} />}
           <IconButton icon="lock" label="Lock" onClick={() => void api.lock()} />
-          <IconButton icon="settings" label="Settings" onClick={props.onSettings} />
+          <IconButton
+            icon="settings"
+            label={props.updateReady ? "Settings (update available)" : "Settings"}
+            onClick={props.onSettings}
+            className={props.updateReady ? "has-news" : ""}
+          />
         </div>
       </header>
 

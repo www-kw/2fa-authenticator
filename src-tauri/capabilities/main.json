@@ -36,6 +36,8 @@
     "allow-set-settings",
     "allow-change-password",
     "allow-export-backup",
-    "allow-import-backup"
+    "allow-import-backup",
+    "allow-check-update",
+    "allow-install-update"
   ]
 }

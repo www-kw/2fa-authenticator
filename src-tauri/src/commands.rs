@@ -7,7 +7,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use zeroize::Zeroizing;
 
@@ -18,6 +18,7 @@ use crate::{
     import::{self, Imported},
     otp::{unix_now, Account, Algorithm, Secret},
     session::{ImportResult, ImportView, Layout, VaultView},
+    update::{self, UpdateView},
     vault::{self, Settings},
     AppState,
 };
@@ -290,4 +291,20 @@ pub fn import_backup(window: WebviewWindow, state: State<'_, AppState>, password
     }
     let found = Imported { accounts: data.accounts, folders: data.folders, notes: vec![] };
     state.session().stage(found).map(Some)
+}
+
+/// Without `manual`, this is the check made after unlocking, which the user
+/// can turn off. Nothing is sent then.
+#[tauri::command]
+pub async fn check_update(app: AppHandle, state: State<'_, AppState>, manual: bool) -> Result<Option<UpdateView>> {
+    let wanted = manual || state.session().settings()?.check_updates;
+    if !wanted {
+        return Ok(None);
+    }
+    update::check(&app, manual).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<()> {
+    update::install(&app).await
 }
