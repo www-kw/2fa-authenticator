@@ -66,8 +66,7 @@ Version ${version} is built and its signature is valid. In release/:
 
 To publish it:
   1. Commit, tag the commit v${version}, and push both.
-  2. On GitHub, create a release from the tag v${version} and attach both files.
-     Don't mark it as a pre-release: installed copies look at the latest full release.`);
+  2. Run "npm run upload", which creates the GitHub release and attaches both files.`);
 
 /** The changelog section for a version, as plain text. */
 function releaseNotes(changelog, wanted) {

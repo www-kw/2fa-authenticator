@@ -31,6 +31,10 @@ somewhere other than this PC.
 Uninstalling keeps the vault unless you tick "Also delete my vault". That text is set in
 `src-tauri/installer/English.nsh`.
 
+When the app updates itself it starts the new installer and exits. `src-tauri/installer/hooks.nsh` makes that
+installer wait until the app has finished closing, because Windows cannot shut down a program that is already
+closing, and the update would stop with "Failed to kill 2FA Authenticator".
+
 ## How it is protected
 
 - **Vault and backups:** Argon2id (128 MiB, 3 passes) derives the key and XChaCha20-Poly1305 encrypts the file. The

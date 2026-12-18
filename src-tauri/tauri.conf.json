@@ -46,7 +46,8 @@
     "windows": {
       "nsis": {
         "languages": ["English"],
-        "customLanguageFiles": { "English": "installer/English.nsh" }
+        "customLanguageFiles": { "English": "installer/English.nsh" },
+        "installerHooks": "installer/hooks.nsh"
       }
     }
   }

@@ -3,6 +3,14 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.5.1 - 2026-12-18
+
+### Fixed
+
+- Updating sometimes stopped with "Failed to kill 2FA Authenticator". The installer started its check while the app
+  was still closing. It now waits for the app to finish closing first. Nothing was lost when this happened: pressing
+  Update again worked.
+
 ## 0.5.0 - 2026-12-18
 
 **Vault file version 4.** Your vault is upgraded the first time this version saves it. Version 0.4.0 and older can't
