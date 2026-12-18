@@ -1300,6 +1300,36 @@ button.logo-choice:hover:not(:disabled) {
   scale: 0.96;
 }
 
+/* Sits above the add button while a newer version is waiting. */
+button.fab-update {
+  position: fixed;
+  right: 24px;
+  bottom: 88px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-color: rgb(167 139 250 / 45%);
+  border-radius: 50%;
+  background: #221e38;
+  color: #c9bcff;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 50%);
+  transition:
+    background 0.15s,
+    scale 0.15s;
+}
+
+button.fab-update:hover {
+  scale: 1.06;
+  background: #2c2749;
+}
+
+button.fab-update:active {
+  scale: 0.96;
+}
+
 /* Account */
 
 .identity {
@@ -1616,9 +1646,30 @@ button.big-code:hover:not(:disabled) {
   gap: 12px;
 }
 
-.update-head span {
+.update-text {
   flex: 1;
   font-weight: 600;
+}
+
+.update-ok {
+  display: grid;
+  color: var(--ok);
+}
+
+.spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgb(255 255 255 / 14%);
+  border-top-color: var(--violet);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
 }
 
 .update-head small {
@@ -1955,5 +2006,10 @@ dialog::backdrop {
   .toast,
   .toast.leaving {
     animation: none;
+  }
+
+  /* Still turns, so it reads as waiting and not as a ring, but slowly. */
+  .spinner {
+    animation-duration: 2.4s;
   }
 }

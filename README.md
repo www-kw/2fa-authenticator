@@ -46,10 +46,11 @@ closing, and the update would stop with "Failed to kill 2FA Authenticator".
   cannot load remote content, navigate away or open windows.
 - **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
 - **Clipboard:** copied codes and keys are kept out of clipboard history and cloud sync, then cleared.
-- **Updates:** the app downloads one small file from this repository's latest GitHub release, after you unlock, to
-  learn whether a newer version exists. It sends nothing about you or your accounts. It installs an update only when
-  you ask, and only if the installer carries a signature made with the key described below, for a version newer than
-  the one running. The interface cannot start a download from anywhere else: the address and the key are built in.
+- **Updates:** the app downloads one small file from this repository's latest GitHub release, after you unlock and
+  when you open Settings, to learn whether a newer version exists. It sends nothing about you or your accounts. It
+  installs an update only when you ask, and only if the installer carries a signature made with the key described
+  below, for a version newer than the one running. The interface cannot start a download from anywhere else: the
+  address and the key are built in.
 - **Screen:** the window is hidden from most screenshots and screen sharing. Dragging in the list is drawn inside the
   window, because the preview Windows draws for a normal drag would not be hidden.
 

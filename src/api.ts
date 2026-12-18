@@ -105,8 +105,8 @@ export interface NewAccount {
  */
 export const api = {
   version: getVersion,
-  /** Without `manual`, returns null when the user turned automatic checks off. */
-  checkUpdate: (manual: boolean) => invoke<Update | null>("check_update", { manual }),
+  /** `fresh` asks GitHub again instead of reusing a recent answer. Null when the user turned checks off. */
+  checkUpdate: (fresh: boolean) => invoke<Update | null>("check_update", { fresh }),
   /** Does not return if it works: the app closes and the installer restarts it. */
   installUpdate: () => invoke<void>("install_update"),
   status: () => invoke<{ exists: boolean; unlocked: boolean }>("status"),

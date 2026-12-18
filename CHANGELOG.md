@@ -3,6 +3,17 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.6.0 - 2026-12-18
+
+### Changed
+
+- Settings looks for a new version by itself each time it opens, and shows a spinner while it does. The "Check for
+  updates" button is gone.
+- When a new version is available, an update button appears above the add button on the home page. It opens a dialog
+  with the release notes and the "Update and restart" button. Nothing is downloaded before that button is pressed.
+- The "Check for updates" switch now covers both checks. When it is off the app contacts nothing, and Settings says
+  that checks are turned off.
+
 ## 0.5.1 - 2026-12-18
 
 ### Fixed

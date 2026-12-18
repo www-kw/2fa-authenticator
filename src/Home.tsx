@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { api, errorText, type Code, type Folder, type Layout, type Listing, type ListView } from "./api";
+import { api, errorText, type Code, type Folder, type Layout, type Listing, type ListView, type Update } from "./api";
 import { CodeButton, Digits } from "./CodeButton";
 import { nameOf, secondsLeft } from "./format";
 import { AppMark, Icon, type IconName } from "./icons";
@@ -21,7 +21,8 @@ export function Home(props: {
   search: string | null;
   copiedId: string;
   revealedId: string;
-  updateReady: boolean;
+  /** A newer version that is waiting to be installed. */
+  update: Update | null;
   /** Where the list was, so going back returns to the same place. */
   scroll: { current: number };
   onSearch: (text: string | null) => void;
@@ -31,6 +32,7 @@ export function Home(props: {
   onOpen: (account: Code) => void;
   onAdd: () => void;
   onSettings: () => void;
+  onUpdate: () => void;
   onArrange: (layout: Layout) => Promise<void>;
   onToggleFolder: (folder: Folder) => void;
   onFoldersChanged: (message: string) => void;
@@ -102,9 +104,9 @@ export function Home(props: {
           <IconButton icon="lock" label="Lock" onClick={() => void api.lock()} />
           <IconButton
             icon="settings"
-            label={props.updateReady ? "Settings (update available)" : "Settings"}
+            label={props.update ? "Settings (update available)" : "Settings"}
             onClick={props.onSettings}
-            className={props.updateReady ? "has-news" : ""}
+            className={props.update ? "has-news" : ""}
           />
         </div>
       </header>
@@ -202,6 +204,16 @@ export function Home(props: {
         )}
       </main>
 
+      {props.update && (
+        <button
+          className="fab-update"
+          aria-label={`Update to version ${props.update.version}`}
+          title={`Update to version ${props.update.version}`}
+          onClick={props.onUpdate}
+        >
+          <Icon name="download" size={22} />
+        </button>
+      )}
       <button className="primary fab" aria-label="Add account" title="Add account" onClick={props.onAdd}>
         <Icon name="plus" size={26} />
       </button>

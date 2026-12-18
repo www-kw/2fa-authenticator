@@ -324,15 +324,14 @@ pub fn import_backup(window: WebviewWindow, state: State<'_, AppState>, password
     state.session().stage(found).map(Some)
 }
 
-/// Without `manual`, this is the check made after unlocking, which the user
-/// can turn off. Nothing is sent then.
+/// Made after unlocking, and with `fresh` each time Settings opens. The user
+/// can turn both off. Nothing is sent then.
 #[tauri::command]
-pub async fn check_update(app: AppHandle, state: State<'_, AppState>, manual: bool) -> Result<Option<UpdateView>> {
-    let wanted = manual || state.session().settings()?.check_updates;
-    if !wanted {
+pub async fn check_update(app: AppHandle, state: State<'_, AppState>, fresh: bool) -> Result<Option<UpdateView>> {
+    if !state.session().settings()?.check_updates {
         return Ok(None);
     }
-    update::check(&app, manual).await
+    update::check(&app, fresh).await
 }
 
 #[tauri::command]

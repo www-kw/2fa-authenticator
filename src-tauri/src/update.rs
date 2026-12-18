@@ -76,7 +76,7 @@ pub async fn check(app: &AppHandle, fresh: bool) -> Result<Option<UpdateView>> {
         // The person is told one thing; a developer build also says what really happened.
         #[cfg(debug_assertions)]
         eprintln!("update check failed: {_reason:?}");
-        Error::Platform("Couldn't check for updates. Check your internet connection and try again.".into())
+        Error::Platform("Couldn't check for updates. Check your internet connection.".into())
     };
     // Installing ends the process without the usual exit event, so tidy up here.
     let handle = app.clone();
@@ -99,7 +99,7 @@ pub async fn install(app: &AppHandle) -> Result<()> {
         return Err(Error::invalid("This copy wasn't set up with the installer, so it can't update itself."));
     }
     let found = app.state::<Updates>().last().as_ref().and_then(|c| c.found.clone());
-    let mut update = found.ok_or_else(|| Error::invalid("Check for updates first."))?;
+    let mut update = found.ok_or_else(|| Error::invalid("No update was found to install."))?;
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     update.download_and_install(|_, _| {}, || {}).await.map_err(|failure| {
         let message = match failure {

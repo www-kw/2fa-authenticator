@@ -9,6 +9,7 @@ import { layoutOf, placeAccount } from "./layout";
 import { PasswordPage } from "./PasswordPage";
 import { SettingsPage } from "./SettingsPage";
 import { slide } from "./slide";
+import { UpdateDialog } from "./UpdateCard";
 import { RingGradient, Toast, type Message } from "./ui";
 
 type View =
@@ -33,6 +34,8 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   /** The one account whose code is shown instead of asterisks. */
   const [revealedId, setRevealedId] = useState("");
   const [update, setUpdate] = useState<Update | null>(null);
+  /** Whether the dialog that offers the update is open. */
+  const [offering, setOffering] = useState(false);
   const homeScroll = useRef(0);
 
   useEffect(() => {
@@ -41,7 +44,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
       setUpdate(found);
       if (!found || announced === found.version) return;
       announced = found.version;
-      setToast(`Version ${found.version} is available. Open Settings to update.`);
+      setToast(`Version ${found.version} is available.`);
     };
     api.checkUpdate(false).then(show, () => {});
   }, []);
@@ -178,7 +181,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           search={search}
           copiedId={copiedId}
           revealedId={revealedId}
-          updateReady={update !== null}
+          update={update}
           scroll={homeScroll}
           onSearch={setSearch}
           onCopy={(a) => void copy(a)}
@@ -190,6 +193,10 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
             // The notice about a new version would sit on top of the button that installs it.
             setToast("");
             open({ name: "settings" });
+          }}
+          onUpdate={() => {
+            setToast("");
+            setOffering(true);
           }}
           onArrange={arrange}
           onToggleFolder={(folder) => void toggleFolder(folder)}
@@ -239,6 +246,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
         />
       )}
 
+      {offering && update && <UpdateDialog update={update} onClose={() => setOffering(false)} />}
       {preview && <ReviewImport preview={preview} onClose={() => setPreview(null)} onDone={done} />}
       <Toast message={toast} className={view.name === "home" ? "toast beside-fab" : "toast"} />
     </>

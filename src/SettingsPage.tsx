@@ -49,10 +49,16 @@ export function SettingsPage(props: {
   onPassword: () => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
+  /** As saved, so a check never starts before the switch that allows it is stored. */
+  const [checksOn, setChecksOn] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.getSettings().then(setSettings, (e) => setError(errorText(e)));
+    const loaded = (found: Settings) => {
+      setSettings(found);
+      setChecksOn(found.checkUpdates);
+    };
+    api.getSettings().then(loaded, (e) => setError(errorText(e)));
   }, []);
 
   async function save(next: Settings) {
@@ -61,6 +67,7 @@ export function SettingsPage(props: {
     setError("");
     try {
       await api.setSettings(next);
+      setChecksOn(next.checkUpdates);
     } catch (e) {
       setSettings(previous);
       setError(errorText(e));
@@ -70,6 +77,9 @@ export function SettingsPage(props: {
   return (
     <Page title="Settings" onBack={props.onBack}>
       {props.listing && <Overview listing={props.listing} />}
+
+      {/* Near the top, so the check that starts when this page opens can be seen. */}
+      <UpdateCard update={props.update} enabled={checksOn} onChecked={props.onUpdateChecked} />
 
       <section className="card prefs">
         {settings && (
@@ -109,7 +119,7 @@ export function SettingsPage(props: {
               <Icon name="refresh" size={22} />
               <span>
                 Check for updates
-                <small>Asks GitHub when you unlock. Nothing is installed without asking you.</small>
+                <small>Asks GitHub when you unlock or open Settings. Nothing is installed without asking you.</small>
               </span>
               <input
                 type="checkbox"
@@ -138,8 +148,6 @@ export function SettingsPage(props: {
           <Icon name="chevron" size={18} />
         </button>
       </div>
-
-      <UpdateCard update={props.update} onChecked={props.onUpdateChecked} />
 
       <p className="muted footnote">Codes rejected? Check that Windows is set to update its time automatically.</p>
     </Page>
