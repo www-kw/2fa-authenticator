@@ -4,16 +4,24 @@ import { Icon, type IconName } from "./icons";
 
 export const MIN_PASSWORD = 12;
 
-export function IconButton(props: { icon: IconName; label: string; onClick: () => void; className?: string }) {
+/** With `pressed` it is a switch: the icon is filled while it is on. */
+export function IconButton(props: {
+  icon: IconName;
+  label: string;
+  onClick: () => void;
+  className?: string;
+  pressed?: boolean;
+}) {
   return (
     <button
       type="button"
       className={`icon ${props.className ?? ""}`}
       aria-label={props.label}
+      aria-pressed={props.pressed}
       title={props.label}
       onClick={props.onClick}
     >
-      <Icon name={props.icon} />
+      <Icon name={props.icon} filled={props.pressed} />
     </button>
   );
 }

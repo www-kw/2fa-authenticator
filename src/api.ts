@@ -17,6 +17,8 @@ export interface Code {
   folderId: string | null;
   /** Chosen by the user. Without one, the logo is picked from the name. */
   logo: Logo | null;
+  /** Favourites are also listed at the top of the home page. */
+  favourite: boolean;
 }
 
 /**
@@ -52,6 +54,8 @@ export type ListView = "standard" | "compact" | "grid";
 /** Both lists are in the order they are shown. */
 export interface Listing {
   listView: ListView;
+  /** Whether the Favourites section is folded away. */
+  favouritesCollapsed: boolean;
   folders: Folder[];
   accounts: Code[];
 }
@@ -77,6 +81,7 @@ export interface Settings {
   clipboardSeconds: number;
   listView: ListView;
   checkUpdates: boolean;
+  favouritesCollapsed: boolean;
 }
 
 /** A newer version than this one. */
@@ -119,6 +124,7 @@ export const api = {
   copySecret: (id: string) => invoke<number>("copy_secret", { id }),
   accountQr: (id: string) => invoke<QrCode>("account_qr", { id }),
   /** `name` is one of this interface's own logos, or null for the automatic one. */
+  setFavourite: (id: string, favourite: boolean) => invoke<void>("set_favourite", { id, favourite }),
   setLogo: (target: LogoTarget, name: string | null) => invoke<void>("set_logo", { target, name }),
   /** Opens a file dialog. Resolves to false if the user closed it. */
   chooseLogoImage: (target: LogoTarget) => invoke<boolean>("choose_logo_image", { target }),

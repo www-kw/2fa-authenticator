@@ -158,6 +158,11 @@ pub fn rename_folder(state: State<'_, AppState>, id: String, name: String) -> Re
 }
 
 #[tauri::command(async)]
+pub fn set_favourite(state: State<'_, AppState>, id: String, favourite: bool) -> Result<()> {
+    state.session().set_favourite(&id, favourite)
+}
+
+#[tauri::command(async)]
 pub fn set_folder_collapsed(state: State<'_, AppState>, id: String, collapsed: bool) -> Result<()> {
     state.session().set_folder_collapsed(&id, collapsed)
 }

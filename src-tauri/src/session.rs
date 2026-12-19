@@ -53,12 +53,14 @@ pub struct CodeView {
     added_at: Option<u64>,
     folder_id: Option<String>,
     logo: Option<Logo>,
+    favourite: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultView {
     list_view: ListView,
+    favourites_collapsed: bool,
     folders: Vec<Folder>,
     accounts: Vec<CodeView>,
 }
@@ -249,9 +251,15 @@ impl Session {
             added_at: a.added_at,
             folder_id: a.folder_id.clone(),
             logo: a.logo.clone(),
+            favourite: a.favourite,
         };
         let data = &self.unlocked()?.data;
-        Ok(VaultView { list_view: data.settings.list_view, folders: data.folders.clone(), accounts: data.accounts.iter().map(view).collect() })
+        Ok(VaultView {
+            list_view: data.settings.list_view,
+            favourites_collapsed: data.settings.favourites_collapsed,
+            folders: data.folders.clone(),
+            accounts: data.accounts.iter().map(view).collect(),
+        })
     }
 
     /// The accounts named are moved into the new folder.
@@ -279,6 +287,13 @@ impl Session {
                 LogoTarget::Folder(id) => &mut data.folders.iter_mut().find(|f| f.id == *id).ok_or(Error::NoFolder)?.logo,
             };
             *slot = logo;
+            Ok(())
+        })
+    }
+
+    pub fn set_favourite(&mut self, id: &str, favourite: bool) -> Result<()> {
+        self.change(|data| {
+            data.accounts.iter_mut().find(|a| a.id == id).ok_or(Error::NotFound)?.favourite = favourite;
             Ok(())
         })
     }
@@ -798,6 +813,36 @@ mod tests {
         assert!(matches!(s.create_folder("Broken", &[ids[1].clone(), "missing".into()]), Err(Error::NotFound)));
         assert_eq!(s.view(0).unwrap().folders.len(), 2);
         assert_eq!(order(&s)[1], pair("b", "Old"));
+    }
+
+    #[test]
+    fn favourites_can_be_set_and_come_back_from_a_backup() {
+        let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut a = session(&one);
+        a.create(PW).unwrap();
+        for name in ["x", "y"] {
+            a.add(account(name, name.as_bytes())).unwrap();
+        }
+        let ids: Vec<_> = a.view(0).unwrap().accounts.iter().map(|c| c.id.clone()).collect();
+        let starred = |s: &Session| s.view(0).unwrap().accounts.iter().map(|c| c.favourite).collect::<Vec<_>>();
+        assert_eq!(starred(&a), [false, false]);
+        a.set_favourite(&ids[1], true).unwrap();
+        assert_eq!(starred(&a), [false, true]);
+        assert!(matches!(a.set_favourite("missing", true), Err(Error::NotFound)));
+        a.lock();
+        assert!(matches!(a.set_favourite(&ids[0], true), Err(Error::Locked)));
+        a.unlock(PW).unwrap();
+        assert_eq!(starred(&a), [false, true]);
+
+        let (_, data) = vault::open(&a.export("the backup password").unwrap(), "the backup password").unwrap();
+        let mut b = session(&two);
+        b.create(PW).unwrap();
+        b.stage(Imported { accounts: data.accounts, folders: data.folders, ..Default::default() }).unwrap();
+        b.confirm_import(&[0, 1]).unwrap();
+        assert_eq!(starred(&b), [false, true]);
+
+        a.set_favourite(&ids[1], false).unwrap();
+        assert_eq!(starred(&a), [false, false]);
     }
 
     #[test]

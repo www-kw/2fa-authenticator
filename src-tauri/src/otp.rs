@@ -109,6 +109,9 @@ pub struct Account {
     /// Added in file version 4. Without one, the logo is picked from the name.
     #[serde(default)]
     pub logo: Option<Logo>,
+    /// Added in file version 5. Favourites are also listed at the top.
+    #[serde(default)]
+    pub favourite: bool,
 }
 
 const MAX_NAME_CHARS: usize = 200;
@@ -155,6 +158,7 @@ impl Account {
             added_at: Some(unix_now()),
             folder_id: None,
             logo: None,
+            favourite: false,
         })
     }
 

@@ -101,6 +101,7 @@ files, because they would drop what they don't know about.
 | 2 | Backup codes |
 | 3 | Folders and manual order |
 | 4 | Chosen logos |
+| 5 | Favourites |
 
 ## Logos
 

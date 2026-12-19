@@ -150,6 +150,29 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
     }
   }
 
+  async function toggleFavourite({ id, favourite }: Code) {
+    const flip = (c: Code) => (c.id === id ? { ...c, favourite: !favourite } : c);
+    setListing((now) => now && { ...now, accounts: now.accounts.map(flip) });
+    try {
+      await api.setFavourite(id, !favourite);
+      setToast(favourite ? "Removed from favourites." : "Added to favourites.");
+    } catch (e) {
+      setToast(errorText(e));
+      await reload();
+    }
+  }
+
+  async function toggleFavourites() {
+    const collapsed = !listing?.favouritesCollapsed;
+    setListing((now) => now && { ...now, favouritesCollapsed: collapsed });
+    try {
+      await api.setSettings({ ...(await api.getSettings()), favouritesCollapsed: collapsed });
+    } catch (e) {
+      setToast(errorText(e));
+      await reload();
+    }
+  }
+
   async function changeView(listView: ListView) {
     setListing((now) => now && { ...now, listView });
     try {
@@ -200,6 +223,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           }}
           onArrange={arrange}
           onToggleFolder={(folder) => void toggleFolder(folder)}
+          onToggleFavourites={() => void toggleFavourites()}
           onFoldersChanged={saved}
         />
       )}
@@ -231,6 +255,7 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           onReveal={() => reveal(account.id)}
           onCopySecret={() => void copySecret(account.id)}
           onBackupCodes={() => open({ name: "backupCodes", id: account.id })}
+          onFavourite={() => void toggleFavourite(account)}
           onFolder={(folderId) => {
             if (listing) void arrange(placeAccount(layoutOf(listing), account.id, folderId, Infinity));
           }}

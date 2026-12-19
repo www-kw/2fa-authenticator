@@ -13,6 +13,7 @@ fn main() {
         "delete_account",
         "copy_secret",
         "account_qr",
+        "set_favourite",
         "set_logo",
         "choose_logo_image",
         "create_folder",

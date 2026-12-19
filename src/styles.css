@@ -9,6 +9,7 @@
   --violet-deep: #6d4df2;
   --danger: #ff8a94;
   --ok: #8ee6b8;
+  --star: #f6c453;
   --radius: 16px;
   color-scheme: dark;
   scrollbar-width: thin;
@@ -180,6 +181,10 @@ button.icon:hover {
 
 button.icon.danger:hover {
   color: var(--danger);
+}
+
+button.icon.favourite[aria-pressed="true"] {
+  color: var(--star);
 }
 
 input,
@@ -775,6 +780,16 @@ button.copy:hover:not(:disabled) {
   font-weight: 600;
 }
 
+.favourites .folder-name svg,
+.star-mark {
+  color: var(--star);
+}
+
+/* No edit button here, so the count needs the room that button's side gives. */
+.favourites .toggle {
+  padding-right: 12px;
+}
+
 .grip {
   position: absolute;
   top: 0;
@@ -1178,6 +1193,18 @@ button.logo-choice:hover:not(:disabled) {
   display: grid;
   flex: 1;
   min-width: 0;
+}
+
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.star-mark {
+  display: grid;
+  flex: none;
 }
 
 .name,

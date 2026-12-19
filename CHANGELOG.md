@@ -3,6 +3,17 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.7.0 - 2026-12-19
+
+Vault file version 5. Version 0.6.0 and older can't open a vault once this version has saved it.
+
+### Added
+
+- Favourites. The star on an account's page adds it to a Favourites section at the top of the home page, and removes
+  it again. The section folds away like a folder, and stays folded until you open it. A favourite also stays where it
+  was in the list, marked with a small star, and Favourites follow the order of the list. Favourites are kept in
+  backups.
+
 ## 0.6.0 - 2026-12-18
 
 ### Changed

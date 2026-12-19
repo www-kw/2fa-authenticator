@@ -101,6 +101,7 @@ pub fn run() {
             commands::delete_account,
             commands::copy_secret,
             commands::account_qr,
+            commands::set_favourite,
             commands::set_logo,
             commands::choose_logo_image,
             commands::create_folder,

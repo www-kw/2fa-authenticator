@@ -32,6 +32,7 @@ export function AccountPage(props: {
   onCopySecret: () => void;
   onBackupCodes: () => void;
   onFolder: (folderId: string | null) => void;
+  onFavourite: () => void;
   onSaved: (message: string) => void;
   onDeleted: (message: string) => void;
 }) {
@@ -45,6 +46,13 @@ export function AccountPage(props: {
       onBack={props.onBack}
       actions={
         <>
+          <IconButton
+            icon="star"
+            label={account.favourite ? "Remove from favourites" : "Add to favourites"}
+            pressed={account.favourite}
+            onClick={props.onFavourite}
+            className="favourite"
+          />
           <IconButton icon="edit" label="Rename" onClick={() => setDialog("edit")} />
           <IconButton icon="qr" label="Show QR code" onClick={() => setDialog("qr")} />
           <IconButton icon="trash" label="Delete" onClick={() => setDialog("delete")} className="danger" />

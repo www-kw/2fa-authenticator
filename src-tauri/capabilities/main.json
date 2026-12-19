@@ -19,6 +19,7 @@
     "allow-delete-account",
     "allow-copy-secret",
     "allow-account-qr",
+    "allow-set-favourite",
     "allow-set-logo",
     "allow-choose-logo-image",
     "allow-create-folder",

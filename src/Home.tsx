@@ -35,13 +35,14 @@ export function Home(props: {
   onUpdate: () => void;
   onArrange: (layout: Layout) => Promise<void>;
   onToggleFolder: (folder: Folder) => void;
+  onToggleFavourites: () => void;
   onFoldersChanged: (message: string) => void;
 }) {
   const { listing, search, scroll, onSearch } = props;
   const [dialog, setDialog] = useState<Folder | "new" | null>(null);
   const searching = search !== null;
   const { root, ghost, shown, drag, handlers } = useArrange(
-    listing ?? { listView: "standard", folders: [], accounts: [] },
+    listing ?? { listView: "standard", favouritesCollapsed: false, folders: [], accounts: [] },
     !searching,
     props.onArrange,
   );
@@ -73,10 +74,15 @@ export function Home(props: {
   const query = (search ?? "").trim().toLowerCase();
   const found = shown.accounts.filter((c) => `${c.issuer} ${c.label}`.toLowerCase().includes(query));
   const loose = shown.accounts.filter((a) => a.folderId === null);
+  /** In the order of the list below: folder by folder, then the rest. */
+  const favourites = [...shown.folders.flatMap((f) => shown.accounts.filter((a) => a.folderId === f.id)), ...loose].filter(
+    (a) => a.favourite,
+  );
   const draggedFolder = drag?.kind === "folder" && shown.folders.find((f) => f.id === drag.id);
   const draggedAccount = drag?.kind === "account" && shown.accounts.find((a) => a.id === drag.id);
 
-  const rows = (accounts: Code[]) => (
+  /** `pinned` rows are the copies under Favourites, which stay where they are. */
+  const rows = (accounts: Code[], pinned = false) => (
     <ul className="codes">
       {accounts.map((account) => (
         <Row
@@ -85,8 +91,9 @@ export function Home(props: {
           now={props.now}
           copied={props.copiedId === account.id}
           revealed={props.revealedId === account.id}
-          dragged={drag?.id === account.id}
-          movable={!searching}
+          dragged={!pinned && drag?.id === account.id}
+          movable={!searching && !pinned}
+          pinned={pinned}
           onCopy={() => props.onCopy(account)}
           onReveal={() => props.onReveal(account)}
           onOpen={() => props.onOpen(account)}
@@ -146,6 +153,12 @@ export function Home(props: {
           <p className="empty muted">No accounts match “{search}”.</p>
         )}
 
+        {!searching && favourites.length > 0 && (
+          <FavouritesSection count={favourites.length} collapsed={shown.favouritesCollapsed} onToggle={props.onToggleFavourites}>
+            {rows(favourites, true)}
+          </FavouritesSection>
+        )}
+
         {!searching &&
           shown.folders.map((folder) => {
             const inside = shown.accounts.filter((a) => a.folderId === folder.id);
@@ -166,10 +179,17 @@ export function Home(props: {
 
         {!searching && (
           <section data-group="">
-            {shown.folders.length > 0 && (loose.length > 0 || draggedAccount) && (
+            {shown.folders.length > 0 && (loose.length > 0 || draggedAccount) ? (
               <h2 className="group-title" data-id="no-folder">
                 Not in a folder
               </h2>
+            ) : (
+              // Without it, nothing would show where the favourites end.
+              favourites.length > 0 && (
+                <h2 className="group-title" data-id="no-folder">
+                  All accounts
+                </h2>
+              )
             )}
             {loose.length > 0 && rows(loose)}
             {loose.length === 0 && draggedAccount && <p className="drop-hint">Drop here to take it out of its folder.</p>}
@@ -249,15 +269,17 @@ function Row(props: {
   revealed: boolean;
   dragged: boolean;
   movable: boolean;
+  /** A copy under Favourites. Reordering does not see it, and the star would say nothing new. */
+  pinned: boolean;
   onCopy: () => void;
   onReveal: () => void;
   onOpen: () => void;
 }) {
-  const { account, copied, movable } = props;
+  const { account, copied, movable, pinned } = props;
   const name = nameOf(account);
   const state = props.dragged ? "dragged" : copied ? "copied" : "";
   return (
-    <li className={`card ${state}`} data-item="account" data-id={account.id}>
+    <li className={`card ${state}`} data-item={pinned ? undefined : "account"} data-id={pinned ? undefined : account.id}>
       {movable && <Grip />}
       <CodeButton
         className="copy"
@@ -266,20 +288,27 @@ function Row(props: {
         aria-label={`Copy code for ${name} ${account.issuer && account.label}`}
         aria-keyshortcuts={movable ? `Shift+Enter ${MOVE_KEYS}` : "Shift+Enter"}
       >
-        <RowContent account={account} now={props.now} copied={copied} revealed={props.revealed} />
+        <RowContent account={account} now={props.now} copied={copied} revealed={props.revealed} starred={!pinned && account.favourite} />
       </CodeButton>
       <IconButton icon="chevron" label={`Details for ${name}`} onClick={props.onOpen} className="open" />
     </li>
   );
 }
 
-function RowContent(props: { account: Code; now: number; copied: boolean; revealed: boolean }) {
+function RowContent(props: { account: Code; now: number; copied: boolean; revealed: boolean; starred?: boolean }) {
   const { account, now, copied } = props;
   return (
     <>
       <ServiceLogo service={nameOf(account)} logo={account.logo} />
       <span className="who">
-        <span className="name">{nameOf(account)}</span>
+        <span className="name-line">
+          <span className="name">{nameOf(account)}</span>
+          {props.starred && (
+            <span className="star-mark">
+              <Icon name="star" size={12} filled />
+            </span>
+          )}
+        </span>
         {account.issuer && account.label && <span className="label">{account.label}</span>}
         <Digits account={account} revealed={props.revealed} />
       </span>
@@ -328,6 +357,33 @@ function FolderSection(props: {
         </span>
       </div>
       <div className="folder-body" inert={folder.collapsed}>
+        <div>{props.children}</div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Looks and folds like a folder, but is not one: it cannot be moved, renamed
+ * or dropped on, so it carries none of the attributes reordering reads.
+ */
+function FavouritesSection(props: { count: number; collapsed: boolean; onToggle: () => void; children: ReactNode }) {
+  const { count, collapsed } = props;
+  return (
+    <section className="folder favourites" aria-label="Favourites">
+      <div className="folder-head">
+        <button className="toggle" aria-expanded={!collapsed} onClick={props.onToggle}>
+          <Icon name="chevron" size={16} />
+          <span className="folder-name">
+            <Icon name="star" filled />
+            Favourites
+          </span>
+          <span className="count" aria-label={count === 1 ? "1 account" : `${count} accounts`}>
+            {count}
+          </span>
+        </button>
+      </div>
+      <div className="folder-body" inert={collapsed}>
         <div>{props.children}</div>
       </div>
     </section>

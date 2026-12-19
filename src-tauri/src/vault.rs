@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! magic     8  "2FAVAULT"
-//! version   1  4 (1 to 3 are still readable)
+//! version   1  5 (1 to 4 are still readable)
 //! m_cost    4  Argon2id memory in KiB, little endian
 //! t_cost    4  Argon2id passes
 //! p_cost    4  Argon2id lanes
@@ -11,10 +11,10 @@
 //! body      n  XChaCha20-Poly1305(JSON), with every byte above as AAD
 //! ```
 //!
-//! Version 2 added backup codes, version 3 folders and manual order, and
-//! version 4 chosen logos. The layout is the same, but older copies of the app
-//! would drop what they do not know when saving, so they have to refuse newer
-//! files.
+//! Version 2 added backup codes, version 3 folders and manual order, version 4
+//! chosen logos and version 5 favourites. The layout is the same, but older
+//! copies of the app would drop what they do not know when saving, so they have
+//! to refuse newer files.
 
 use std::{fs, io::Write, path::Path};
 
@@ -33,7 +33,7 @@ use crate::{
 };
 
 const MAGIC: &[u8; 8] = b"2FAVAULT";
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 const OLDEST_READABLE_VERSION: u8 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
@@ -80,6 +80,9 @@ pub struct Settings {
     /// Vaults saved before this existed have it on.
     #[serde(default = "yes")]
     pub check_updates: bool,
+    /// Whether the Favourites section on the home page is folded away.
+    #[serde(default)]
+    pub favourites_collapsed: bool,
 }
 
 fn yes() -> bool {
@@ -88,7 +91,13 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { auto_lock_minutes: 5, clipboard_seconds: 20, list_view: ListView::default(), check_updates: true }
+        Self {
+            auto_lock_minutes: 5,
+            clipboard_seconds: 20,
+            list_view: ListView::default(),
+            check_updates: true,
+            favourites_collapsed: false,
+        }
     }
 }
 
@@ -285,6 +294,33 @@ mod tests {
         assert_eq!(key.seal(&data).unwrap()[8], VERSION);
     }
 
+    /// Written by the app before favourites existed.
+    const VERSION_4_FILE: &str = "MkZBVkFVTFQEQAAAAAEAAAABAAAAMIiK32CKgDOVurh+GCM6TwoTyA36gSxr2H2Y3KBRloNnoyxWPIR1G8CZ0yAW1rY9miYOhaReKfQvvZ0q4a0ZO4S1ZkHWRo2Z6HJ4tcI/KzSd2x4EuqFErGkAViYhN49GAGhOkpCzKde8n494NDAOmBf5YF9FUeZaCJR7lDYh8iHYwC8euyuV+m11b6weXm/1LSLD7zjrRHW9OM+NlEDGre2BjNApQ7Z3g1Oj8TSCuLvNZKFyKcEMOzt8FZF46/QjT3oPlhf8K0KBb8CH9Vh9M31uoLr9r/bzvE7fGQ4ZOO+vlHLkKYlUW9GTie5Pz3ofL35+gus1zIQrtHLSwl6v60lGzuWGxTgeiPS/C9o9z7M6haW+7obW8SCQ1dl4EHEl3vFVAGP+aM5wk0ilAGBHbaEPeRNGaSmdSSCxFl2wwZKVa7RV6k5g0Rd9myTS6fmTuEtoz5nCAb2/N5HNspCV5I1MMxIncH9fw4pcKZ+QJ9ypQYPZiC4vJV+0+W4LIjrETKn7ByuPhkBb/4hKcRRTXuiqa7RsiCgLZPNfdbp4+/RQvCMmsFNUoyEhcczILWmWw3dNul4CFRaF9ysjzpc3R3v8fgFEBum7ejmgLoLDGbJuXpEt+yFA2a9KJMU712SkoyAS9YYUKmIzauHa3scLHpq+Tx7mXzEY2FXZLw3v";
+
+    #[test]
+    fn version_4_files_still_open_with_their_logos() {
+        let file = data_encoding::BASE64.decode(VERSION_4_FILE.as_bytes()).unwrap();
+        assert_eq!(file[8], 4);
+        let (key, data) = open(&file, "correct horse").unwrap();
+        let (account, folder) = (&data.accounts[0], &data.folders[0]);
+        assert_eq!((account.issuer.as_str(), account.folder_id.as_deref()), ("GitHub", Some(folder.id.as_str())));
+        assert_eq!((&account.logo, &folder.logo), (&Some(Logo::Builtin("github".into())), &Some(Logo::Builtin("icon-home".into()))));
+        assert!(!account.favourite);
+        assert_eq!(key.seal(&data).unwrap()[8], VERSION);
+    }
+
+    #[test]
+    fn favourites_are_saved() {
+        let secret = || Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap();
+        let mut starred = Account::new("Example", "me", secret(), Algorithm::Sha1, 6, 30).unwrap();
+        starred.favourite = true;
+        let plain = Account::new("Other", "me", secret(), Algorithm::Sha1, 6, 30).unwrap();
+        let data = VaultData { accounts: vec![starred, plain], ..Default::default() };
+        let file = VaultKey::create("correct horse", FAST).unwrap().seal(&data).unwrap();
+        let (_, opened) = open(&file, "correct horse").unwrap();
+        assert_eq!((opened.accounts[0].favourite, opened.accounts[1].favourite), (true, false));
+    }
+
     #[test]
     fn chosen_logos_are_saved() {
         let secret = Secret::from_base32("JBSWY3DPEHPK3PXP").unwrap();
@@ -302,6 +338,7 @@ mod tests {
     fn settings_saved_by_older_versions_get_the_defaults() {
         let old: Settings = serde_json::from_str(r#"{"autoLockMinutes":10,"clipboardSeconds":30}"#).unwrap();
         assert_eq!((old.auto_lock_minutes, old.list_view, old.check_updates), (10, ListView::Standard, true));
+        assert!(!old.favourites_collapsed);
     }
 
     #[test]
