@@ -1,5 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
+import type { Theme } from "./theme";
 
 export interface Code {
   id: string;
@@ -110,6 +111,9 @@ export interface NewAccount {
  */
 export const api = {
   version: getVersion,
+  /** Kept outside the vault, so it can be read while locked. */
+  getTheme: () => invoke<Theme>("get_theme"),
+  setTheme: (theme: Theme) => invoke<void>("set_theme", { theme }),
   /** `fresh` asks GitHub again instead of reusing a recent answer. Null when the user turned checks off. */
   checkUpdate: (fresh: boolean) => invoke<Update | null>("check_update", { fresh }),
   /** Does not return if it works: the app closes and the installer restarts it. */

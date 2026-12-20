@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type ImportPreview } from "./api";
+import { HeroArt } from "./HeroArt";
 import { Icon } from "./icons";
 import { checkNewPassword, Field, Page, SecretForm } from "./ui";
 
@@ -25,6 +26,7 @@ export function BackupPage(props: {
 
       {restoring ? (
         <div className="stack" key="restore">
+          <HeroArt kind="restore" />
           <p className="muted">Adds accounts from a backup. Nothing you already have is removed.</p>
           <SecretForm
             submit="Choose backup…"
@@ -38,6 +40,7 @@ export function BackupPage(props: {
         </div>
       ) : (
         <div className="stack" key="save">
+          <HeroArt kind="backup" />
           <p className="muted">
             Saves an encrypted copy of all accounts, folders and backup codes. Keep the file and its password somewhere
             other than this PC.

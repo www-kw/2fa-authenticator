@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
 import { api, errorText, type Listing, type Settings, type Update } from "./api";
 import { Icon } from "./icons";
+import { fadeToTheme, type Theme } from "./theme";
 import { ErrorText, Page } from "./ui";
 import { UpdateCard } from "./UpdateCard";
 
 const AUTO_LOCK = [1, 2, 5, 10, 15, 30, 60];
 const CLIPBOARD = [10, 20, 30, 60, 120];
+const THEMES: { theme: Theme; name: string }[] = [
+  { theme: "system", name: "As Windows" },
+  { theme: "light", name: "Light" },
+  { theme: "dark", name: "Dark" },
+];
 
 const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
@@ -52,6 +58,26 @@ export function SettingsPage(props: {
   /** As saved, so a check never starts before the switch that allows it is stored. */
   const [checksOn, setChecksOn] = useState<boolean | null>(null);
   const [error, setError] = useState("");
+  /** Kept outside the vault, so the lock screen has it too. */
+  const [theme, setTheme] = useState<Theme | null>(null);
+
+  useEffect(() => {
+    api.getTheme().then(setTheme, () => {});
+  }, []);
+
+  async function changeTheme(next: Theme) {
+    const previous = theme;
+    setTheme(next);
+    setError("");
+    try {
+      // The window changes first, as "As Windows" has no colors of its own to show.
+      await api.setTheme(next);
+      fadeToTheme(next);
+    } catch (e) {
+      setTheme(previous);
+      setError(errorText(e));
+    }
+  }
 
   useEffect(() => {
     const loaded = (found: Settings) => {
@@ -115,6 +141,19 @@ export function SettingsPage(props: {
                 ))}
               </select>
             </label>
+            {theme && (
+              <label>
+                <Icon name="theme" size={22} />
+                <span>Theme</span>
+                <select aria-label="Theme" value={theme} onChange={(e) => void changeTheme(e.target.value as Theme)}>
+                  {THEMES.map((t) => (
+                    <option key={t.theme} value={t.theme}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               <Icon name="refresh" size={22} />
               <span>

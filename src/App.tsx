@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import { Accounts } from "./Accounts";
 import { api, errorText } from "./api";
-import { AppMark } from "./icons";
+import { LockArt, useLockArt, type GatePhase } from "./LockArt";
 import { slide } from "./slide";
 import { checkNewPassword, ErrorText, Field, SecretForm } from "./ui";
 
@@ -32,15 +32,49 @@ export function App() {
 
   if (screen === "loading") return <ErrorText text={error} />;
   if (screen === "open") return <Accounts onLocked={refresh} />;
+  return <Gate create={screen === "create"} onDone={refresh} />;
+}
+
+/** How long the picture stays red after a wrong password. */
+const FAILED_MS = 1100;
+
+/** The screen in front of the vault: a picture that reacts to typing, the form, and the version. */
+function Gate({ create, onDone }: { create: boolean; onDone: () => Promise<void> }) {
+  const [phase, setPhase] = useState<GatePhase>("idle");
+  const [version, setVersion] = useState("");
+  const { art, onInput } = useLockArt();
+
+  function changePhase(next: GatePhase) {
+    // A form that has finished, either way, empties its fields without an event to say so.
+    if (next !== "busy" && art.current) art.current.dataset.filled = "false";
+    setPhase(next);
+  }
+
+  useEffect(() => {
+    api.version().then(setVersion, () => {});
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "failed") return;
+    const timer = setTimeout(() => setPhase("idle"), FAILED_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
   return (
-    <main className="gate">
-      <AppMark />
-      {screen === "create" ? <Create onDone={refresh} /> : <Unlock onDone={refresh} />}
+    <main className="gate" onInput={onInput}>
+      <LockArt art={art} phase={phase} />
+      {create ? <Create onDone={onDone} onPhase={changePhase} /> : <Unlock onDone={onDone} onPhase={changePhase} />}
+      <p className="muted gate-version">{version && `Version ${version}`}</p>
     </main>
   );
 }
 
-function Unlock({ onDone }: { onDone: () => Promise<void> }) {
+interface GateForm {
+  onDone: () => Promise<void>;
+  onPhase: (phase: GatePhase) => void;
+}
+
+function Unlock({ onDone, onPhase }: GateForm) {
   return (
     <>
       <h1>Vault locked</h1>
@@ -48,6 +82,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
       <SecretForm
         submit="Unlock"
         busyLabel="Unlocking…"
+        onPhase={onPhase}
         onSubmit={async (read) => {
           await api.unlock(read("password"));
           await onDone();
@@ -59,7 +94,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-function Create({ onDone }: { onDone: () => Promise<void> }) {
+function Create({ onDone, onPhase }: GateForm) {
   return (
     <>
       <h1>Create your vault</h1>
@@ -70,6 +105,7 @@ function Create({ onDone }: { onDone: () => Promise<void> }) {
       <SecretForm
         submit="Create vault"
         busyLabel="Creating…"
+        onPhase={onPhase}
         onSubmit={async (read) => {
           checkNewPassword(read("password"), read("repeat"));
           await api.createVault(read("password"));

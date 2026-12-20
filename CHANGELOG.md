@@ -3,6 +3,28 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.8.0 - 2026-12-20
+
+The vault file is unchanged.
+
+### Added
+
+- Themes. Settings has a Theme choice: As Windows, Light or Dark. The title bar changes with it, and the lock screen
+  uses it too. The app stays dark until you choose otherwise. The choice is kept in a small file beside the vault,
+  not inside it, because the lock screen needs it before any password is entered.
+- The lock screen shows the app's version, and a moving picture that reacts as you type the password, while it is
+  being checked, and when it is wrong. The picture is told that a key was pressed, never which one.
+- Pictures at the top of the Save backup, Restore and Change master password pages.
+- A search field over the list of accounts in the New folder dialog. Accounts you ticked stay ticked while you
+  search for others.
+
+### Changed
+
+- A new look: panels of frosted glass over a softly colored background, with edge highlights, and codes that glow.
+- Password fields show larger, heavier dots.
+- Every dialog fades and scales in when it opens, and out again when it closes.
+- Windows' "Animation effects" setting, when off, also stills the new pictures and dialog animations.
+
 ## 0.7.0 - 2026-12-19
 
 Vault file version 5. Version 0.6.0 and older can't open a vault once this version has saved it.

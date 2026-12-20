@@ -5,6 +5,7 @@ mod error;
 mod import;
 mod logo;
 mod otp;
+mod prefs;
 mod qr;
 mod session;
 mod update;
@@ -71,11 +72,21 @@ pub fn run() {
             let handle = app.handle().clone();
             app.manage(AppState(Mutex::new(Session::new(vault_path(&handle)?))));
 
+            // Read before the window exists, so it opens in the chosen theme.
+            let prefs = prefs::Prefs::load(vault_path(&handle)?.with_file_name("prefs.json"));
+            let theme = prefs.theme();
+            app.manage(prefs);
+
             let config = app.config().app.windows.first().ok_or("missing window config")?.clone();
-            let window = WebviewWindowBuilder::from_config(&handle, &config)?
+            let mut window = WebviewWindowBuilder::from_config(&handle, &config)?.theme(theme.for_window());
+            if let Some(script) = theme.page_script() {
+                window = window.initialization_script(script);
+            }
+            let window = window
                 .on_navigation(is_own_page)
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .build()?;
+            prefs::paint_background(&window);
             window_guard::watch(&handle, &window)?;
 
             thread::spawn(move || loop {
@@ -118,6 +129,8 @@ pub fn run() {
             commands::scan_image,
             commands::confirm_import,
             commands::cancel_import,
+            commands::get_theme,
+            commands::set_theme,
             commands::get_settings,
             commands::set_settings,
             commands::change_password,

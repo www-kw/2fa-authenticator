@@ -30,6 +30,8 @@ fn main() {
         "scan_image",
         "confirm_import",
         "cancel_import",
+        "get_theme",
+        "set_theme",
         "get_settings",
         "set_settings",
         "change_password",

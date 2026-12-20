@@ -406,6 +406,9 @@ function FolderDialog(props: {
   const { folder } = props;
   const [error, setError] = useState("");
   const [pickingLogo, setPickingLogo] = useState(false);
+  const [query, setQuery] = useState("");
+  const wanted = query.trim().toLowerCase();
+  const matches = (account: Code) => `${account.issuer} ${account.label}`.toLowerCase().includes(wanted);
 
   async function remove(id: string) {
     try {
@@ -457,12 +460,27 @@ function FolderDialog(props: {
         {!folder && props.accounts.length > 0 && (
           <fieldset className="pick-accounts">
             <legend>Accounts to put in it</legend>
+            <div className="search in-dialog">
+              <Icon name="search" size={18} />
+              <input
+                type="search"
+                aria-label="Search accounts"
+                placeholder="Search accounts"
+                autoComplete="off"
+                spellCheck={false}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                // Enter here would create the folder before anything was ticked.
+                onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+              />
+            </div>
             <div className="review">
               {props.accounts.map((account) => {
                 const from = props.folders.find((f) => f.id === account.folderId);
                 const details = [account.issuer && account.label, from && `In ${from.name}`].filter(Boolean);
                 return (
-                  <label key={account.id}>
+                  // Hidden, not removed, so an account ticked before searching stays ticked.
+                  <label key={account.id} hidden={!matches(account)}>
                     <input type="checkbox" name="account" value={account.id} />
                     <ServiceLogo service={nameOf(account)} logo={account.logo} size="small" />
                     <span>
@@ -472,6 +490,7 @@ function FolderDialog(props: {
                   </label>
                 );
               })}
+              {!props.accounts.some(matches) && <p className="muted">No accounts match “{query}”.</p>}
             </div>
           </fieldset>
         )}

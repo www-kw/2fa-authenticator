@@ -1,7 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { api } from "./api";
 import { App } from "./App";
 import "./styles.css";
+import { showTheme } from "./theme";
+
+// The page was told its theme before it drew anything, so this changes nothing that can be seen.
+// It is here for a page loaded again after the theme was changed.
+api.getTheme().then(showTheme, () => {});
 
 // No "Reload", "Save as" or "Inspect" menu, but keep cut/copy/paste in text fields.
 window.addEventListener("contextmenu", (e) => {

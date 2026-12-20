@@ -18,6 +18,7 @@ use crate::{
     import::{self, Imported},
     logo::Logo,
     otp::{unix_now, Account, Algorithm, Secret},
+    prefs::{self, Prefs, Theme},
     qr::{self, QrView},
     session::{ImportResult, ImportView, Layout, LogoTarget, VaultView},
     update::{self, UpdateView},
@@ -277,6 +278,20 @@ pub fn confirm_import(state: State<'_, AppState>, selected: Vec<usize>) -> Resul
 #[tauri::command(async)]
 pub fn cancel_import(state: State<'_, AppState>) {
     state.session().cancel_import();
+}
+
+/// Works while locked, because the lock screen has a theme too.
+#[tauri::command(async)]
+pub fn get_theme(prefs: State<'_, Prefs>) -> Theme {
+    prefs.theme()
+}
+
+/// Changes the window as well as the page, so the title bar matches.
+#[tauri::command(async)]
+pub fn set_theme(window: WebviewWindow, state: State<'_, AppState>, prefs: State<'_, Prefs>, theme: Theme) -> Result<()> {
+    state.session().touch()?;
+    prefs.set_theme(theme)?;
+    prefs::apply(&window, theme)
 }
 
 #[tauri::command(async)]

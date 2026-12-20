@@ -25,6 +25,10 @@ Debug builds use a separate vault if `TWOFA_VAULT_DIR` is set. Without it they o
 
 `%LOCALAPPDATA%\local.twofa.authenticator\vault.2fa`
 
+Beside it, `prefs.json` holds the chosen theme and nothing else, as plain text. The lock screen is drawn before any
+password is entered, so the theme cannot be inside the vault. A missing or damaged `prefs.json` means the dark
+theme. It is not part of a backup.
+
 There is no password recovery. Save a backup from Settings > Backup and restore, and keep the file and its password
 somewhere other than this PC.
 
@@ -66,7 +70,7 @@ closing, and the update would stop with "Failed to kill 2FA Authenticator".
 
 ## Releasing a version
 
-1. Change `version` in `src-tauri/Cargo.toml`. It is set nowhere else, and Settings shows it.
+1. Change `version` in `src-tauri/Cargo.toml`. It is set nowhere else. Settings and the lock screen show it.
 2. Describe the changes in `CHANGELOG.md`. The section for the version becomes the notes shown before updating.
 3. Run `npm run release`. It runs the tests, updates `Cargo.lock`, builds and signs the installer, checks the
    signature the way an installed copy would, and writes the installer and `latest.json` to `release/`.

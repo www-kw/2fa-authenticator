@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { errorText } from "./api";
 import { Icon, type IconName } from "./icons";
+import { reducedMotion } from "./slide";
 
 export const MIN_PASSWORD = 12;
 
@@ -62,9 +63,47 @@ export function Page(props: { title?: string; onBack: () => void; actions?: Reac
   );
 }
 
+const MODAL_LEAVES_MS = 170;
+
+/**
+ * Fades out a copy of a dialog that is about to be removed. Dialogs close by
+ * being taken off the page, wherever that is decided, so there is nothing left
+ * to animate: this leaves a lifeless copy in its place for a moment. A copy
+ * holds no typed text, because copying an element does not copy what was typed.
+ */
+function fadeOutCopy(dialog: HTMLDialogElement) {
+  if (!dialog.open || reducedMotion()) return;
+  const box = dialog.getBoundingClientRect();
+  const ghost = dialog.cloneNode(true) as HTMLDialogElement;
+  ghost.classList.add("modal-ghost");
+  ghost.inert = true;
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.removeAttribute("aria-labelledby");
+  ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  const shade = document.createElement("div");
+  shade.className = "modal-shade";
+  document.body.append(shade, ghost);
+  // Lists inside keep the place they were scrolled to.
+  const [from, to] = [dialog.querySelectorAll("*"), ghost.querySelectorAll("*")];
+  from.forEach((el, i) => el.scrollTop > 0 && to[i] && (to[i].scrollTop = el.scrollTop));
+  const timing = { duration: MODAL_LEAVES_MS, easing: "cubic-bezier(0.5, 0, 0.8, 0.4)", fill: "forwards" as const };
+  shade.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+  const gone = () => {
+    ghost.remove();
+    shade.remove();
+  };
+  ghost.animate([{ opacity: 1 }, { opacity: 0, scale: 0.95, translate: "0 10px" }], timing).finished.then(gone, gone);
+}
+
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Runs while the dialog is still on the page, just before it is taken off.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    return () => void (dialog && fadeOutCopy(dialog));
+  }, []);
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
@@ -113,12 +152,13 @@ export function Ring({ left, period, done }: { left: number; period: number; don
   );
 }
 
+/** The colors are set in the stylesheet, as they differ between themes. */
 export function RingGradient() {
   return (
     <svg className="defs" aria-hidden="true">
       <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stopColor="#c4b5ff" />
-        <stop offset="1" stopColor="#6d4df2" />
+        <stop className="ring-from" offset="0" />
+        <stop className="ring-to" offset="1" />
       </linearGradient>
     </svg>
   );
@@ -152,12 +192,15 @@ export function SecretForm({
   submit,
   busyLabel,
   onSubmit,
+  onPhase,
   children,
 }: {
   submit: string;
   busyLabel?: string;
   /** `readAll` gives every value of a name, such as the checkboxes that are ticked. */
   onSubmit: (read: (name: string) => string, readAll: (name: string) => string[]) => Promise<void>;
+  /** Told when work starts, and how it ended. */
+  onPhase?: (phase: "busy" | "failed" | "idle") => void;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -170,13 +213,16 @@ export function SecretForm({
     const data = new FormData(form);
     setBusy(true);
     setError("");
+    onPhase?.("busy");
     try {
       await onSubmit(
         (name) => String(data.get(name) ?? ""),
         (name) => data.getAll(name).map(String),
       );
       form.reset();
+      onPhase?.("idle");
     } catch (e) {
+      onPhase?.("failed");
       setError(errorText(e));
       const secrets = form.querySelectorAll<HTMLInputElement>('input[type="password"]');
       secrets.forEach((input) => (input.value = ""));

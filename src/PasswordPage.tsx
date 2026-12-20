@@ -1,9 +1,11 @@
 import { api } from "./api";
+import { HeroArt } from "./HeroArt";
 import { checkNewPassword, Field, Page, SecretForm } from "./ui";
 
 export function PasswordPage({ onBack, onDone }: { onBack: () => void; onDone: (message: string) => void }) {
   return (
     <Page title="Change master password" onBack={onBack}>
+      <HeroArt kind="password" />
       <p className="muted">
         It can't be recovered if you forget it. Backups you already saved keep their own password.
       </p>

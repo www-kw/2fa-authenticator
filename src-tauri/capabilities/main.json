@@ -36,6 +36,8 @@
     "allow-scan-image",
     "allow-confirm-import",
     "allow-cancel-import",
+    "allow-get-theme",
+    "allow-set-theme",
     "allow-get-settings",
     "allow-set-settings",
     "allow-change-password",
