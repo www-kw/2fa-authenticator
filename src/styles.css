@@ -48,8 +48,6 @@
   --frame: 36px;
   /* Follows the window, which the Rust side sets to the chosen theme before the page loads. */
   color-scheme: light dark;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
   interpolate-size: allow-keywords;
   font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
@@ -63,12 +61,15 @@
   color-scheme: dark;
 }
 
+/* Nothing shows a scroll bar. What is longer than its place still scrolls, by wheel, touch,
+   keys and dragging. */
 * {
   box-sizing: border-box;
+  scrollbar-width: none;
 }
 
 /* The window has no frame from Windows. The app draws one along the top, and the page scrolls
-   in the body underneath it, so that the scroll bar starts below the frame too. */
+   in the body underneath it, so that the frame stays put. */
 html {
   height: 100%;
   overflow: hidden;
@@ -78,7 +79,6 @@ body {
   height: calc(100vh - var(--frame));
   margin: var(--frame) 0 0;
   overflow: hidden auto;
-  scrollbar-width: thin;
   color: var(--text);
   /* Soft patches of color, fixed in place, for the glass panels to sit on. */
   background:
@@ -2361,7 +2361,6 @@ dialog.modal-ghost {
 
 /* While a sheet is up the page behind it keeps still: see holdPage in ui.tsx. */
 :root[data-sheet] body {
-  padding-right: var(--scroll-bar, 0px);
   overflow: hidden;
 }
 

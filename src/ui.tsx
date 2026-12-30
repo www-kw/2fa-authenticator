@@ -80,23 +80,17 @@ let sheets = 0;
 
 /**
  * Stops the page behind a sheet from scrolling, until the function it returns
- * is called. The page's scroll bar goes, so that a sheet reaches both edges of
- * the window, and padding of the bar's width keeps the page from moving.
+ * is called.
  */
 function holdPage() {
   const root = document.documentElement;
-  if (sheets++ === 0) {
-    // The page scrolls inside the body, under the window's frame.
-    root.style.setProperty("--scroll-bar", `${document.body.offsetWidth - document.body.clientWidth}px`);
-    root.dataset.sheet = "";
-  }
+  if (sheets++ === 0) root.dataset.sheet = "";
   let held = true;
   return () => {
     if (!held) return;
     held = false;
     if (--sheets > 0) return;
     delete root.dataset.sheet;
-    root.style.removeProperty("--scroll-bar");
   };
 }
 

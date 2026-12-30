@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
 import { Frame } from "./Frame";
+import { scrollPageWithKeys } from "./pageKeys";
 import "./styles.css";
 import { showTheme } from "./theme";
 
@@ -14,6 +15,8 @@ api.getTheme().then(showTheme, () => {});
 window.addEventListener("contextmenu", (e) => {
   if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 });
+
+scrollPageWithKeys();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -3,6 +3,24 @@
 Versions are MAJOR.MINOR.PATCH. New features raise the middle number and fixes raise the last. A release that changes
 the vault file says so, because older versions of the app can't open the new file.
 
+## 1.1.0 - 2026-12-30
+
+The vault file is unchanged.
+
+### Changed
+
+- A new app icon: the shield with a tick that the window frame shows, in the app's blue on a dark tile. The program,
+  the taskbar, the installer and shortcuts use it, and the mark at the top of the home screen is the same shield.
+  Windows may go on showing the old icon on a pinned button or a shortcut for a while.
+- No scroll bars. A page or list that is longer than its place still scrolls, by the mouse wheel, touch and the
+  keyboard, and the page now uses the full width of the window.
+
+### Fixed
+
+- The keyboard scrolls the page again. Since 0.9.0 the arrow keys, Page Up, Page Down, Home, End and Space did
+  nothing when no control had the keyboard, or when the add button had it. Text fields and open sheets keep these
+  keys for themselves.
+
 ## 1.0.0 - 2026-12-30
 
 The vault file is unchanged.

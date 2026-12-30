@@ -68,15 +68,11 @@ export function Icon({ name, size = 20, filled }: { name: IconName; size?: numbe
   );
 }
 
-/** The app's mark: a shield with a padlock. */
+/** The app's mark: the same shield as the window frame and the app icon (`app-icon.svg`). */
 export function AppMark() {
   return (
     <span className="mark">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 2.500 19.500 5.200v6.300c0 4.800-3 8-7.500 10-4.500-2-7.500-5.200-7.500-10V5.200Z" />
-        <path d="M10.300 11V9.700a1.700 1.700 0 0 1 3.400 0V11" />
-        <rect x="8.900" y="11" width="6.200" height="4.600" rx="1.100" fill="currentColor" />
-      </svg>
+      <Icon name="shield" size={25} />
     </span>
   );
 }
