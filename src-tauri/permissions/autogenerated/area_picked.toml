@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-area-picked"
+description = "Enables the area_picked command without any pre-configured scope."
+commands.allow = ["area_picked"]
+
+[[permission]]
+identifier = "deny-area-picked"
+description = "Denies the area_picked command without any pre-configured scope."
+commands.deny = ["area_picked"]

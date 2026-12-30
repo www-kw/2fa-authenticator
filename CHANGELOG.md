@@ -1,7 +1,32 @@
 # Changelog
 
-Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
-last. A release that changes the vault file says so, because older versions of the app can't open the new file.
+Versions are MAJOR.MINOR.PATCH. New features raise the middle number and fixes raise the last. A release that changes
+the vault file says so, because older versions of the app can't open the new file.
+
+## 1.0.0 - 2026-12-30
+
+The vault file is unchanged.
+
+### Added
+
+- Select an area of the screen. On the Add account page, "Select an area of the screen" dims every monitor, as a
+  screen capture tool does, and you drag a box around the QR code. Only what is inside the box is read. Esc or a
+  right-click cancels. The app's own window steps out of the way while you select. The windows that dim the screen
+  are see-through and are shown no picture of it: they only report where the box was drawn, and can call nothing
+  else in the app.
+
+### Fixed
+
+- QR codes that are drawn for their looks are now read: dots in place of squares, round corners on the three big
+  squares, a logo over the middle. Cloudflare shows its setup code this way. The app found such a code and then
+  could not read it, and said that no QR code was found. A second reader is now used beside the first, for a
+  picture file and for the screen.
+
+### Changed
+
+- Scanning the screen is quicker, most of all with more than one monitor. The quick ways of reading are tried on
+  every monitor first. The slow way, on an enlarged copy for small or blurred codes, is used only when nothing
+  was found, and enlarging itself takes a fraction of the time.
 
 ## 0.9.0 - 2026-12-30
 

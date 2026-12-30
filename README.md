@@ -48,7 +48,10 @@ closing, and the update would stop with "Failed to kill 2FA Authenticator".
   one account at a time, because showing them is the point: backup codes, and the QR code of an account's setup key,
   which anyone who sees it can scan. It can call only the commands listed in `src-tauri/capabilities/main.json`, and
   cannot load remote content, navigate away or open windows. It draws the window's frame, and for that it can ask
-  for the window to be moved while the mouse button is held, minimized or closed, and nothing more.
+  for the window to be moved while the mouse button is held, minimized or closed, and nothing more. The see-through
+  windows that cover the screen while you select an area of it are a second, smaller interface with its own list,
+  `src-tauri/capabilities/pick.json`: they can report where the box was drawn or that you gave up. They are never
+  given a picture of the screen, which is taken in Rust once they are closed.
 - **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
 - **Clipboard:** copied codes and keys are kept out of clipboard history and cloud sync, then cleared.
 - **Updates:** the app downloads one small file from this repository's latest GitHub release, after you unlock and

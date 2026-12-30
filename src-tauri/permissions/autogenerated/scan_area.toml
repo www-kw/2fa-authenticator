@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scan-area"
+description = "Enables the scan_area command without any pre-configured scope."
+commands.allow = ["scan_area"]
+
+[[permission]]
+identifier = "deny-scan-area"
+description = "Denies the scan_area command without any pre-configured scope."
+commands.deny = ["scan_area"]

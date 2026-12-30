@@ -1,0 +1,58 @@
+/* The page of the see-through windows for selecting an area of the screen: see pick.ts. */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  cursor: crosshair;
+  user-select: none;
+  font:
+    14px/1.4 "Segoe UI Variable Text",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+
+/* Dims the screen until a box is begun. After that the box's own shadow does it, around the box only. */
+#shade {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+}
+
+#box {
+  position: fixed;
+  box-sizing: border-box;
+  border: 2px solid #6aa9ff;
+  border-radius: 2px;
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 45%);
+}
+
+#hint {
+  position: fixed;
+  top: 28px;
+  left: 50%;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 18px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 10px;
+  background: rgb(16 18 22 / 92%);
+  color: #f2f4f7;
+  text-align: center;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+#hint span {
+  color: #a9b1bd;
+  font-size: 12.5px;
+}
+
+/* Out of the way of the box while it is drawn. */
+body.drawing #hint {
+  visibility: hidden;
+}

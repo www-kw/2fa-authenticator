@@ -20,6 +20,7 @@ use crate::{
     otp::{unix_now, Account, Algorithm, Secret},
     prefs::{self, Prefs, Theme},
     qr::{self, QrView},
+    screen_pick::{self, Picked, Picker},
     session::{ImportResult, ImportView, Layout, LogoTarget, VaultView},
     update::{self, UpdateView},
     vault::{self, Settings},
@@ -259,19 +260,43 @@ pub fn scan_screen(state: State<'_, AppState>) -> Result<ImportView> {
     state.session().touch()?;
     let failed = || Error::Platform("The screen could not be captured.".into());
     let monitors = xcap::Monitor::all().map_err(|_| failed())?;
-    let mut codes = vec![];
-    let mut captured = false;
-    for monitor in monitors {
-        if let Ok(shot) = monitor.capture_image() {
-            captured = true;
-            codes.extend(import::find_qr_codes(&image::imageops::grayscale(&shot)));
-        }
-    }
-    if !captured {
+    let shots: Vec<_> =
+        monitors.iter().filter_map(|monitor| monitor.capture_image().ok()).map(|shot| image::imageops::grayscale(&shot)).collect();
+    if shots.is_empty() {
         return Err(failed());
     }
-    let found = import::accounts_from_codes(&codes)?;
+    let found = import::accounts_from_codes(&import::find_qr_codes_in(&shots))?;
     state.session().stage(found)
+}
+
+/// Lets the user draw a box on the screen and reads the code inside it. `None` means the
+/// user gave up. The box is drawn in windows of its own: see `screen_pick`.
+#[tauri::command(async)]
+pub fn scan_area(app: AppHandle, state: State<'_, AppState>) -> Result<Option<ImportView>> {
+    state.session().touch()?;
+    let unlocked = || app.state::<AppState>().session().is_unlocked();
+    let Some(picture) = screen_pick::pick(&app, unlocked)? else {
+        return Ok(None);
+    };
+    // Selecting took the user's attention, and should not count as leaving the app unused.
+    state.session().touch()?;
+    let found = import::accounts_from_codes(&import::find_qr_codes(&picture))?;
+    state.session().stage(found).map(Some)
+}
+
+/// From a window that covers the screen for `scan_area`, and from no other.
+#[tauri::command(async)]
+pub fn area_picked(window: WebviewWindow, picker: State<'_, Picker>, x: f64, y: f64, width: f64, height: f64) {
+    if screen_pick::is_pick_window(&window) {
+        picker.report(Picked::Area { window: window.label().to_owned(), x, y, width, height });
+    }
+}
+
+#[tauri::command(async)]
+pub fn area_cancelled(window: WebviewWindow, picker: State<'_, Picker>) {
+    if screen_pick::is_pick_window(&window) {
+        picker.report(Picked::Cancelled);
+    }
 }
 
 const IMAGE_TYPES: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp"];

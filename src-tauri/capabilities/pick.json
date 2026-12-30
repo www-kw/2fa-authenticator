@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pick",
+  "description": "The see-through windows for selecting an area of the screen. They can say where the box was drawn, or that the user gave up, and nothing else.",
+  "windows": ["pick-*"],
+  "permissions": ["allow-area-picked", "allow-area-cancelled"]
+}

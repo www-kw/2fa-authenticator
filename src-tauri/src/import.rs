@@ -247,33 +247,102 @@ const CUT_OFFS: [u8; 3] = [128, 80, 176];
 /// Larger images are not enlarged, which would take too much memory and time.
 const MAX_ENLARGED_SIDE: u32 = 2560;
 
-/// Text of the QR codes found. Tries harder until one of them is a 2FA code.
+/// Text of the QR codes found in a picture. Tries harder until one of them is a 2FA code.
 pub fn find_qr_codes(gray: &GrayImage) -> Vec<Zeroizing<String>> {
-    let (w, h) = gray.dimensions();
+    find_qr_codes_in(std::slice::from_ref(gray))
+}
+
+/// The same for several pictures, such as one of each monitor. The quick ways are tried on all
+/// of them before the slow ways on any, so that a code on one monitor does not wait for a long
+/// search of another that shows none.
+pub fn find_qr_codes_in(pictures: &[GrayImage]) -> Vec<Zeroizing<String>> {
+    let has_setup_code = |found: &[Zeroizing<String>]| found.iter().any(|text| is_otp_uri(text));
+    let mut found: Vec<_> = pictures.iter().flat_map(search_quickly).collect();
+    if !has_setup_code(&found) {
+        found.extend(pictures.iter().flat_map(search_enlarged));
+    }
+    found
+}
+
+/// Both readers on the picture as it is, the likeliest ways first.
+fn search_quickly(gray: &GrayImage) -> Vec<Zeroizing<String>> {
+    let mut inverted = None;
+    // Inverted codes are common on dark pages.
+    let mut negative = || inverted.get_or_insert_with(|| {
+        let mut copy = gray.clone();
+        image::imageops::invert(&mut copy);
+        copy
+    }).clone();
+    let mut ways: Vec<Box<dyn FnMut() -> Vec<Zeroizing<String>> + '_>> = vec![
+        Box::new(|| decode(gray, Some((CUT_OFFS[0], false)))),
+        Box::new(|| read_styled(gray)),
+        Box::new(|| decode(gray, Some((CUT_OFFS[0], true)))),
+        Box::new(|| read_styled(&negative())),
+    ];
+    for cut_off in &CUT_OFFS[1..] {
+        ways.push(Box::new(|| decode(gray, Some((*cut_off, false)))));
+        ways.push(Box::new(|| decode(gray, Some((*cut_off, true)))));
+    }
+    ways.push(Box::new(|| decode(gray, None)));
     let mut unrelated = vec![];
-    for scale in [1, 2] {
-        let enlarged;
-        let image = if scale == 1 {
-            gray
-        } else if w.max(h) <= MAX_ENLARGED_SIDE {
-            enlarged = image::imageops::resize(gray, w * scale, h * scale, image::imageops::FilterType::Triangle);
-            &enlarged
-        } else {
-            break;
-        };
-        for cut_off in CUT_OFFS {
-            // Inverted codes are common on dark pages.
-            for inverted in [false, true] {
-                let found = decode(image, Some((cut_off, inverted)));
-                if found.iter().any(|text| is_otp_uri(text)) {
-                    return found;
-                }
-                unrelated.extend(found);
+    for way in &mut ways {
+        let found = way();
+        if found.iter().any(|text| is_otp_uri(text)) {
+            return found;
+        }
+        unrelated.extend(found);
+    }
+    unrelated
+}
+
+/// The first reader on a copy twice the size, which is what a small or blurred code needs.
+/// It is the slow part: four times the pixels, six times over.
+fn search_enlarged(gray: &GrayImage) -> Vec<Zeroizing<String>> {
+    if gray.width().max(gray.height()) > MAX_ENLARGED_SIDE {
+        return vec![];
+    }
+    let enlarged = twice_the_size(gray);
+    let mut unrelated = vec![];
+    for cut_off in CUT_OFFS {
+        for inverted in [false, true] {
+            let found = decode(&enlarged, Some((cut_off, inverted)));
+            if found.iter().any(|text| is_otp_uri(text)) {
+                return found;
             }
+            unrelated.extend(found);
         }
     }
-    unrelated.extend(decode(gray, None));
     unrelated
+}
+
+/// Each pixel becomes four, blended with its neighbors: three parts of itself to one of the
+/// neighbor on that side. The image library gives the same picture many times more slowly.
+fn twice_the_size(gray: &GrayImage) -> GrayImage {
+    let (w, h) = (gray.width() as usize, gray.height() as usize);
+    if w == 0 || h == 0 {
+        return gray.clone();
+    }
+    let from = gray.as_raw();
+    // Across first, then down, in whole numbers.
+    let mut wide = vec![0u16; w * 2 * h];
+    for y in 0..h {
+        let row = &from[y * w..(y + 1) * w];
+        for x in 0..w {
+            let (here, left, right) = (u16::from(row[x]), u16::from(row[x.saturating_sub(1)]), u16::from(row[(x + 1).min(w - 1)]));
+            wide[y * w * 2 + x * 2] = here * 3 + left;
+            wide[y * w * 2 + x * 2 + 1] = here * 3 + right;
+        }
+    }
+    let mut out = vec![0u8; w * 2 * h * 2];
+    for y in 0..h {
+        let (above, below) = (y.saturating_sub(1), (y + 1).min(h - 1));
+        for x in 0..w * 2 {
+            let here = wide[y * w * 2 + x] * 3;
+            out[y * 2 * w * 2 + x] = ((here + wide[above * w * 2 + x] + 8) / 16) as u8;
+            out[(y * 2 + 1) * w * 2 + x] = ((here + wide[below * w * 2 + x] + 8) / 16) as u8;
+        }
+    }
+    GrayImage::from_raw(w as u32 * 2, h as u32 * 2, out).unwrap_or_else(|| gray.clone())
 }
 
 /// Without a cut-off, the decoder tells black from white itself. That copes with
@@ -293,6 +362,27 @@ fn decode(gray: &GrayImage, cut_off: Option<(u8, bool)>) -> Vec<Zeroizing<String
     };
     let grids = image.detect_grids();
     grids.into_iter().filter_map(|grid| grid.decode().ok().map(|(_, text)| Zeroizing::new(text))).collect()
+}
+
+/// A second reader, for codes that are drawn for their looks: dots in place of
+/// squares, round corners on the three big squares, a logo over the middle. The
+/// first reader finds such a code and then misreads too much of it, because it
+/// places the code by the corners of the big squares, and rounding moves those.
+/// This one goes by their centers.
+fn read_styled(gray: &GrayImage) -> Vec<Zeroizing<String>> {
+    use rxing::{
+        common::HybridBinarizer,
+        multi::{qrcode::QRCodeMultiReader, MultipleBarcodeReader},
+        BinaryBitmap, DecodeHints, Luma8Source,
+    };
+    let read = || {
+        let source = Luma8Source::new_with_slice(gray.as_raw(), gray.width(), gray.height()).ok()?;
+        let hints = DecodeHints { TryHarder: Some(true), ..Default::default() };
+        QRCodeMultiReader::default().decode_multiple_with_hints(&mut BinaryBitmap::new(HybridBinarizer::new(source)), &hints).ok()
+    };
+    // The picture can come from anywhere, so a fault in the reader must cost no more than this scan.
+    let results = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).ok().flatten().unwrap_or_default();
+    results.iter().map(|result| Zeroizing::new(result.getText().to_owned())).collect()
 }
 
 /// Turns decoded QR texts into accounts, ignoring unrelated codes on screen.
@@ -424,6 +514,88 @@ mod tests {
             let dark = inside && colors[((my - 4) * width + mx - 4) as usize] == qrcode::Color::Dark;
             image::Luma([if dark != invert { 0 } else { 255 }])
         })
+    }
+
+    /// A code as many sites now draw them: dots for squares, big squares with round
+    /// corners, and a logo over the middle, with soft edges.
+    fn styled_qr(text: &str, scale: u32, invert: bool) -> GrayImage {
+        let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::H).unwrap();
+        let n = code.width() as f32;
+        let colors = code.to_colors();
+        let round = |u: f32, v: f32, from: f32, to: f32, radius: f32| {
+            let (mid, half) = ((from + to) / 2.0, (to - from) / 2.0 - radius);
+            let (dx, dy) = (((u - mid).abs() - half).max(0.0), ((v - mid).abs() - half).max(0.0));
+            dx * dx + dy * dy <= radius * radius
+        };
+        let dark_at = |u: f32, v: f32| {
+            if !(0.0..n).contains(&u) || !(0.0..n).contains(&v) {
+                return false;
+            }
+            // The three big squares, each measured from its own corner.
+            let (a, b) = (if u >= n - 7.0 { u - (n - 7.0) } else { u }, if v >= n - 7.0 { v - (n - 7.0) } else { v });
+            if a < 7.0 && b < 7.0 && !(u >= n - 7.0 && v >= n - 7.0) {
+                return (round(a, b, 0.0, 7.0, 2.2) && !round(a, b, 1.0, 6.0, 1.4)) || round(a, b, 2.0, 5.0, 1.0);
+            }
+            let (cu, cv, logo) = (u - n / 2.0, v - n / 2.0, n * 0.11);
+            if cu.abs() < logo && cv.abs() < logo {
+                return cu * cu + cv * cv < logo * logo * 0.4;
+            }
+            let dark = colors[v as usize * n as usize + u as usize] == qrcode::Color::Dark;
+            dark && (u.fract() - 0.5).powi(2) + (v.fract() - 0.5).powi(2) < 0.43 * 0.43
+        };
+        let size = (n as u32 + 8) * scale;
+        GrayImage::from_fn(size, size, |x, y| {
+            // Nine samples a pixel give the soft edges of a real picture.
+            let mut dark = 0;
+            for (i, j) in (0..3).flat_map(|i| (0..3).map(move |j| (i, j))) {
+                let at = |p: u32, k: u32| (p as f32 + (k as f32 + 0.5) / 3.0) / scale as f32 - 4.0;
+                dark += u32::from(dark_at(at(x, i), at(y, j)));
+            }
+            let level = (255 - dark * 255 / 9) as u8;
+            image::Luma([if invert { 255 - level } else { level }])
+        })
+    }
+
+    #[test]
+    fn reads_codes_drawn_with_dots_round_corners_and_a_logo() {
+        let uri = "otpauth://totp/Cloud:me@example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Cloud";
+        for (scale, invert) in [(4, false), (5, false), (5, true), (9, false)] {
+            let got = accounts_from_codes(&find_qr_codes(&styled_qr(uri, scale, invert)));
+            assert_eq!(got.map(|found| found.accounts[0].issuer.clone()).ok().as_deref(), Some("Cloud"), "scale {scale} invert {invert}");
+        }
+    }
+
+    /// The second reader is the last thing tried, on a whole screen at times.
+    #[test]
+    fn a_styled_code_is_found_on_a_large_screen() {
+        let uri = "otpauth://totp/Cloud:me@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Cloud";
+        let mut screen = GrayImage::from_fn(2560, 1440, |x, y| image::Luma([if (x / 9 + y / 14) % 7 == 0 { 40 } else { 235 }]));
+        image::imageops::replace(&mut screen, &styled_qr(uri, 5, false), 1700, 600);
+        assert_eq!(accounts_from_codes(&find_qr_codes(&screen)).unwrap().accounts[0].issuer, "Cloud");
+    }
+
+    /// A code on one monitor is found by the quick ways, whatever the other monitor shows.
+    #[test]
+    fn several_pictures_are_searched_together() {
+        let uri = "otpauth://totp/Cloud:me?secret=JBSWY3DPEHPK3PXP&issuer=Cloud";
+        let empty = GrayImage::from_pixel(640, 480, image::Luma([255]));
+        let other = qr("https://example.com", 5, false);
+        for with_code in [qr(uri, 5, false), styled_qr(uri, 5, true)] {
+            let found = find_qr_codes_in(&[empty.clone(), other.clone(), with_code]);
+            assert_eq!(accounts_from_codes(&found).unwrap().accounts.len(), 1);
+        }
+        assert!(find_qr_codes_in(&[]).is_empty());
+        assert!(accounts_from_codes(&find_qr_codes_in(&[empty, other])).is_err());
+    }
+
+    #[test]
+    fn a_picture_twice_the_size_keeps_its_levels() {
+        let flat = twice_the_size(&GrayImage::from_pixel(3, 2, image::Luma([200])));
+        assert_eq!((flat.width(), flat.height()), (6, 4));
+        assert!(flat.pixels().all(|p| p.0[0] == 200));
+        let edge = twice_the_size(&GrayImage::from_fn(2, 1, |x, _| image::Luma([if x == 0 { 0 } else { 255 }])));
+        assert_eq!(edge.as_raw()[..4], [0, 64, 191, 255]);
+        assert_eq!(twice_the_size(&GrayImage::new(0, 0)).len(), 0);
     }
 
     #[test]

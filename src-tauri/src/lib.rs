@@ -7,6 +7,7 @@ mod logo;
 mod otp;
 mod prefs;
 mod qr;
+mod screen_pick;
 mod session;
 mod update;
 mod vault;
@@ -69,6 +70,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(CodeClipboard::default())
         .manage(update::Updates::default())
+        .manage(screen_pick::Picker::default())
         .setup(|app| {
             let handle = app.handle().clone();
             app.manage(AppState(Mutex::new(Session::new(vault_path(&handle)?))));
@@ -131,6 +133,9 @@ pub fn run() {
             commands::delete_backup_code,
             commands::copy_backup_code,
             commands::scan_screen,
+            commands::scan_area,
+            commands::area_picked,
+            commands::area_cancelled,
             commands::scan_image,
             commands::confirm_import,
             commands::cancel_import,

@@ -1,5 +1,6 @@
 /** Line icons on a 24 by 24 grid, drawn in the current text color. */
 const PATHS = {
+  area: "M7 3.500v13.500h13.500M3.500 7H17v13.500",
   back: "M19 12H5m6-6-6 6 6 6",
   bank: "M4 9.500 12 4l8 5.500M5 10h14M6.500 10v7M10.200 10v7M13.800 10v7M17.500 10v7M5 17h14M4 20h16",
   briefcase: "M4 8h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1ZM9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18",

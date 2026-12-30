@@ -1,7 +1,7 @@
 [package]
 name = "twofa-authenticator"
 # The only place the app's version is set. Tauri reads it from here.
-version = "0.9.0"
+version = "1.0.0"
 description = "2FA authenticator for Windows"
 edition = "2021"
 
@@ -32,6 +32,8 @@ url = "2"
 percent-encoding = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
 rqrr = { version = "0.11", default-features = false }
+# A second QR reader, for codes drawn with dots, round corners or a logo. Only its QR reading is built.
+rxing = { version = "0.9.4", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
 qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

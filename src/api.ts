@@ -159,6 +159,8 @@ export const api = {
   copyBackupCode: (id: string, code: string) => invoke<number>("copy_backup_code", { id, code }),
   scanScreen: () => invoke<ImportPreview>("scan_screen"),
   scanImage: () => invoke<ImportPreview | null>("scan_image"),
+  /** The user draws a box on the screen. Null when they give up. */
+  scanArea: () => invoke<ImportPreview | null>("scan_area"),
   confirmImport: (selected: number[]) => invoke<{ added: number; updated: number }>("confirm_import", { selected }),
   cancelImport: () => invoke<void>("cancel_import"),
   getSettings: () => invoke<Settings>("get_settings"),

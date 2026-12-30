@@ -40,6 +40,11 @@ export function AddPage(props: {
       <ErrorText text={error} />
       <p className="or">or</p>
       <div className="stack">
+        <button className="card option" disabled={busy} onClick={() => void scan(api.scanArea)}>
+          <Icon name="area" size={22} />
+          <span>Select an area of the screen</span>
+          <Icon name="chevron" size={18} />
+        </button>
         <button className="card option" disabled={busy} onClick={() => void scan(api.scanImage)}>
           <Icon name="image" size={22} />
           <span>Choose an image</span>

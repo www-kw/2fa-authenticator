@@ -37,6 +37,7 @@
     "allow-delete-backup-code",
     "allow-copy-backup-code",
     "allow-scan-screen",
+    "allow-scan-area",
     "allow-scan-image",
     "allow-confirm-import",
     "allow-cancel-import",
