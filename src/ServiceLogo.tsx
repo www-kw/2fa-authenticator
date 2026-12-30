@@ -123,9 +123,9 @@ const microsoft = (className: string) => (
 function brand(icon: SimpleIcon, className: string) {
   const level = brightness(icon.hex);
   // Near-black brands would vanish on this dark background.
-  const background = level < 50 ? "#24222f" : `#${icon.hex}`;
+  const background = level < 50 ? "#23252a" : `#${icon.hex}`;
   return (
-    <span className={className} style={{ background, color: level > 170 ? "#14121d" : "#fff" }} aria-hidden="true">
+    <span className={className} style={{ background, color: level > 170 ? "#131417" : "#fff" }} aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="currentColor">
         <path d={icon.path} />
       </svg>

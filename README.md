@@ -47,7 +47,8 @@ closing, and the update would stop with "Failed to kill 2FA Authenticator".
   key happens in Rust, and the asterisks shown for it are always the same length. It can ask for two stored secrets,
   one account at a time, because showing them is the point: backup codes, and the QR code of an account's setup key,
   which anyone who sees it can scan. It can call only the commands listed in `src-tauri/capabilities/main.json`, and
-  cannot load remote content, navigate away or open windows.
+  cannot load remote content, navigate away or open windows. It draws the window's frame, and for that it can ask
+  for the window to be moved while the mouse button is held, minimized or closed, and nothing more.
 - **Locking:** after a period without use, and when Windows locks, sleeps or switches user.
 - **Clipboard:** copied codes and keys are kept out of clipboard history and cloud sync, then cleared.
 - **Updates:** the app downloads one small file from this repository's latest GitHub release, after you unlock and
@@ -115,7 +116,8 @@ They are trademarks of their owners and are used only to identify your accounts.
 
 A logo is picked from the account's name unless you choose one, for an account or a folder. A picture of your own is
 decoded in Rust and drawn again at 128 pixels or less, and only that copy is kept, inside the vault. The interface
-never sees the file you picked.
+never sees the file you picked. For a folder that is still being made there is nowhere to keep the copy yet, so it
+is handed to the interface and comes back with the folder, where it is drawn once more before it is kept.
 
 ## Adding a command
 

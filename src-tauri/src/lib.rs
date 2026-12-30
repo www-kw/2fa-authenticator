@@ -10,6 +10,7 @@ mod qr;
 mod session;
 mod update;
 mod vault;
+mod window_frame;
 mod window_guard;
 
 use std::{
@@ -104,6 +105,9 @@ pub fn run() {
             commands::create_vault,
             commands::unlock,
             commands::lock,
+            commands::window_drag,
+            commands::window_minimize,
+            commands::window_close,
             commands::touch,
             commands::list_codes,
             commands::copy_code,
@@ -115,6 +119,7 @@ pub fn run() {
             commands::set_favourite,
             commands::set_logo,
             commands::choose_logo_image,
+            commands::pick_logo_image,
             commands::create_folder,
             commands::rename_folder,
             commands::set_folder_collapsed,

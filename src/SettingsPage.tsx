@@ -23,7 +23,7 @@ function Overview({ listing }: { listing: Listing }) {
   const stats = [
     { value: accounts.length, label: accounts.length === 1 ? "Account" : "Accounts" },
     { value: folders.length, label: folders.length === 1 ? "Folder" : "Folders" },
-    { value: codesLeft, label: codesLeft === 1 ? "Backup code left" : "Backup codes left" },
+    { value: codesLeft, label: codesLeft === 1 ? "Backup code" : "Backup codes" },
   ];
   return (
     <section className="card overview" aria-label="Overview">
@@ -189,6 +189,7 @@ export function SettingsPage(props: {
       </div>
 
       <p className="muted footnote">Codes rejected? Check that Windows is set to update its time automatically.</p>
+      <p className="made-with">Made with ❤️</p>
     </Page>
   );
 }

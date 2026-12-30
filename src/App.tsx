@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Accounts } from "./Accounts";
 import { api, errorText } from "./api";
 import { LockArt, useLockArt, type GatePhase } from "./LockArt";
-import { slide } from "./slide";
+import { reducedMotion, slide } from "./slide";
 import { checkNewPassword, ErrorText, Field, SecretForm } from "./ui";
 
 type Screen = "loading" | "create" | "locked" | "open";
@@ -37,17 +37,26 @@ export function App() {
 
 /** How long the picture stays red after a wrong password. */
 const FAILED_MS = 1100;
+/** How long the padlock is given to open before the codes take its place. */
+const OPENS_MS = 460;
 
 /** The screen in front of the vault: a picture that reacts to typing, the form, and the version. */
 function Gate({ create, onDone }: { create: boolean; onDone: () => Promise<void> }) {
   const [phase, setPhase] = useState<GatePhase>("idle");
   const [version, setVersion] = useState("");
-  const { art, onInput } = useLockArt();
+  const { art, onInput, empty } = useLockArt();
 
   function changePhase(next: GatePhase) {
     // A form that has finished, either way, empties its fields without an event to say so.
-    if (next !== "busy" && art.current) art.current.dataset.filled = "false";
+    if (next !== "busy") empty();
     setPhase(next);
+  }
+
+  /** The password was right: the key turns and the padlock opens, and then the vault is shown. */
+  async function open() {
+    setPhase("open");
+    await new Promise((shown) => setTimeout(shown, reducedMotion() ? 0 : OPENS_MS));
+    await onDone();
   }
 
   useEffect(() => {
@@ -63,7 +72,7 @@ function Gate({ create, onDone }: { create: boolean; onDone: () => Promise<void>
   return (
     <main className="gate" onInput={onInput}>
       <LockArt art={art} phase={phase} />
-      {create ? <Create onDone={onDone} onPhase={changePhase} /> : <Unlock onDone={onDone} onPhase={changePhase} />}
+      {create ? <Create onDone={open} onPhase={changePhase} /> : <Unlock onDone={open} onPhase={changePhase} />}
       <p className="muted gate-version">{version && `Version ${version}`}</p>
     </main>
   );

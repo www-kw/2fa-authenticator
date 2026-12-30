@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-logo-image"
+description = "Enables the pick_logo_image command without any pre-configured scope."
+commands.allow = ["pick_logo_image"]
+
+[[permission]]
+identifier = "deny-pick-logo-image"
+description = "Denies the pick_logo_image command without any pre-configured scope."
+commands.deny = ["pick_logo_image"]

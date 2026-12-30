@@ -113,14 +113,22 @@ export function useArrange(listing: Listing, enabled: boolean, onArrange: (layou
     // Offsets, unlike rectangles, ignore the sliding that is still going on.
     const middle = (el: HTMLElement) => el.offsetTop + el.offsetHeight / 2;
 
+    const acrossPage = (el: HTMLElement) => el.offsetWidth > box.offsetWidth / 2;
     if (kind === "folder") {
-      // Touching another folder's header is enough to trade places with it.
       const from = now.folders.indexOf(id);
-      const passed = others(box).filter((el, i) => y > el.offsetTop + (i < from ? el.offsetHeight : 0));
+      const passed = others(box).filter((el, i) => {
+        // One above another, touching another folder's header is enough to trade places with it.
+        if (acrossPage(el)) return y > el.offsetTop + (i < from ? el.offsetHeight : 0);
+        // Side by side, as tiles, take the place of whatever tile the pointer is on.
+        if (y > el.offsetTop + el.offsetHeight) return true;
+        if (y < el.offsetTop) return false;
+        return x > el.offsetLeft + (i < from ? el.offsetWidth : 0);
+      });
       return { layout: placeFolder(now, id, passed.length), over: null };
     }
     const groups = [...box.querySelectorAll<HTMLElement>("[data-group]")];
-    const group = groups.findLast((g) => g.offsetTop <= y) ?? groups[0];
+    // The last one that starts above the pointer, and to its left if it is one of two side by side.
+    const group = groups.findLast((g) => g.offsetTop <= y && (acrossPage(g) || g.offsetLeft <= x)) ?? groups[0];
     if (!group) return { layout: now, over: null };
     const folderId = group.dataset.group || null;
     if (group.dataset.collapsed !== undefined) return { layout: now, over: folderId };
@@ -158,8 +166,10 @@ export function useArrange(listing: Listing, enabled: boolean, onArrange: (layou
     const tick = () => {
       frame = requestAnimationFrame(tick);
       // Only towards where it is being dragged, as a row can start near an edge.
-      if (pointer.y < Math.min(SCROLL_ZONE_PX, down.y)) window.scrollBy(0, -SCROLL_STEP_PX);
-      if (pointer.y > Math.max(window.innerHeight - SCROLL_ZONE_PX, down.y)) window.scrollBy(0, SCROLL_STEP_PX);
+      // The list scrolls inside the body, which starts under the window's frame.
+      const top = document.body.getBoundingClientRect().top;
+      if (pointer.y < Math.min(top + SCROLL_ZONE_PX, down.y)) document.body.scrollBy(0, -SCROLL_STEP_PX);
+      if (pointer.y > Math.max(window.innerHeight - SCROLL_ZONE_PX, down.y)) document.body.scrollBy(0, SCROLL_STEP_PX);
       const { x, y } = corner();
       if (ghost.current) ghost.current.style.translate = `${x}px ${y}px`;
 

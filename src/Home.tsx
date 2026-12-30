@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { api, errorText, type Code, type Folder, type Layout, type Listing, type ListView, type Update } from "./api";
+import { api, errorText, type Code, type Folder, type Layout, type Listing, type ListView, type Logo, type Update } from "./api";
 import { CodeButton, Digits } from "./CodeButton";
 import { nameOf, secondsLeft } from "./format";
 import { AppMark, Icon, type IconName } from "./icons";
@@ -48,9 +48,9 @@ export function Home(props: {
   );
 
   useLayoutEffect(() => {
-    window.scrollTo(0, scroll.current);
+    document.body.scrollTo(0, scroll.current);
     return () => {
-      scroll.current = window.scrollY;
+      scroll.current = document.body.scrollTop;
     };
   }, [scroll]);
 
@@ -103,7 +103,11 @@ export function Home(props: {
   );
 
   return (
-    <div className={`home ${drag ? "dragging" : ""} ${drag?.over ? "into-folder" : ""}`} data-view={shown.listView}>
+    // What a search finds is always listed one short line each, so that more of it is in view.
+    <div
+      className={`home ${drag ? "dragging" : ""} ${drag?.over ? "into-folder" : ""}`}
+      data-view={searching ? "compact" : shown.listView}
+    >
       <header className="topbar">
         <AppMark />
         <div className="topbar-actions">
@@ -153,14 +157,18 @@ export function Home(props: {
           <p className="empty muted">No accounts match “{search}”.</p>
         )}
 
-        {!searching && favourites.length > 0 && (
-          <FavouritesSection count={favourites.length} collapsed={shown.favouritesCollapsed} onToggle={props.onToggleFavourites}>
-            {rows(favourites, true)}
-          </FavouritesSection>
-        )}
-
-        {!searching &&
-          shown.folders.map((folder) => {
+        {!searching && (favourites.length > 0 || shown.folders.length > 0) && (
+          <div className="folders">
+            {favourites.length > 0 && (
+              <FavouritesSection
+                count={favourites.length}
+                collapsed={shown.favouritesCollapsed}
+                onToggle={props.onToggleFavourites}
+              >
+                {rows(favourites, true)}
+              </FavouritesSection>
+            )}
+            {shown.folders.map((folder) => {
             const inside = shown.accounts.filter((a) => a.folderId === folder.id);
             return (
               <FolderSection
@@ -175,7 +183,9 @@ export function Home(props: {
                 {inside.length > 0 ? rows(inside) : <p className="drop-hint">Empty. Drag accounts here.</p>}
               </FolderSection>
             );
-          })}
+            })}
+          </div>
+        )}
 
         {!searching && (
           <section data-group="">
@@ -346,9 +356,9 @@ function FolderSection(props: {
           <Icon name="chevron" size={16} />
           <span className="folder-name">
             <FolderLogo folder={folder} />
-            {folder.name}
+            <FolderText name={folder.name} count={count} />
           </span>
-          <span className="count" aria-label={count === 1 ? "1 account" : `${count} accounts`}>
+          <span className="count" aria-label={accountsIn(count)}>
             {count}
           </span>
         </button>
@@ -370,15 +380,15 @@ function FolderSection(props: {
 function FavouritesSection(props: { count: number; collapsed: boolean; onToggle: () => void; children: ReactNode }) {
   const { count, collapsed } = props;
   return (
-    <section className="folder favourites" aria-label="Favourites">
+    <section className="folder favourites" data-collapsed={collapsed ? "" : undefined} aria-label="Favourites">
       <div className="folder-head">
         <button className="toggle" aria-expanded={!collapsed} onClick={props.onToggle}>
           <Icon name="chevron" size={16} />
           <span className="folder-name">
             <Icon name="star" filled />
-            Favourites
+            <FolderText name="Favourites" count={count} />
           </span>
-          <span className="count" aria-label={count === 1 ? "1 account" : `${count} accounts`}>
+          <span className="count" aria-label={accountsIn(count)}>
             {count}
           </span>
         </button>
@@ -390,8 +400,21 @@ function FavouritesSection(props: { count: number; collapsed: boolean; onToggle:
   );
 }
 
+const accountsIn = (count: number) => (count === 1 ? "1 account" : `${count} accounts`);
+
+/**
+ * A folder's name, with how much is in it underneath. The stylesheet shows the
+ * line underneath in the standard view, and the number at the end in the others.
+ */
+const FolderText = ({ name, count }: { name: string; count: number }) => (
+  <span className="folder-text">
+    {name}
+    <small>{accountsIn(count)}</small>
+  </span>
+);
+
 /** A folder shows a folder icon until the user chooses a logo for it. */
-function FolderLogo({ folder }: { folder: Folder }) {
+function FolderLogo({ folder }: { folder: Pick<Folder, "name" | "logo"> }) {
   return <ServiceLogo service={folder.name} logo={folder.logo} size="small" fallback={<Icon name="folder" />} />;
 }
 
@@ -406,6 +429,8 @@ function FolderDialog(props: {
   const { folder } = props;
   const [error, setError] = useState("");
   const [pickingLogo, setPickingLogo] = useState(false);
+  /** For a new folder, which has nowhere to save a logo until it is made. */
+  const [newLogo, setNewLogo] = useState<Logo | null>(null);
   const [query, setQuery] = useState("");
   const wanted = query.trim().toLowerCase();
   const matches = (account: Code) => `${account.issuer} ${account.label}`.toLowerCase().includes(wanted);
@@ -419,20 +444,31 @@ function FolderDialog(props: {
     }
   }
 
-  if (folder && pickingLogo) {
-    return (
-      <LogoPicker
-        title={`Logo for ${folder.name}`}
-        target={{ kind: "folder", id: folder.id }}
-        current={folder.logo}
-        automatic={<Icon name="folder" />}
-        onClose={props.onClose}
-        onDone={props.onDone}
-      />
-    );
-  }
+  // Over the folder's sheet, which stays as it is underneath: what was typed and ticked in it is kept.
+  const logoPicker = !pickingLogo ? null : folder ? (
+    <LogoPicker
+      title={`Logo for ${folder.name}`}
+      target={{ kind: "folder", id: folder.id }}
+      current={folder.logo}
+      automatic={<Icon name="folder" />}
+      onClose={() => setPickingLogo(false)}
+      onDone={props.onDone}
+    />
+  ) : (
+    <LogoPicker
+      title="Logo for the new folder"
+      current={newLogo}
+      automatic={<Icon name="folder" />}
+      onClose={() => setPickingLogo(false)}
+      onPick={(logo) => {
+        setNewLogo(logo);
+        setPickingLogo(false);
+      }}
+    />
+  );
 
   return (
+    <>
     <Modal title={folder ? "Edit folder" : "New folder"} onClose={props.onClose}>
       <SecretForm
         submit={folder ? "Save" : "Create folder"}
@@ -442,21 +478,22 @@ function FolderDialog(props: {
             return props.onDone("Saved.");
           }
           const chosen = readAll("account");
-          await api.createFolder(read("name"), chosen);
+          await api.createFolder(read("name"), chosen, newLogo);
           if (chosen.length === 0) props.onDone("Folder created. Drag accounts into it.");
           else props.onDone(`Folder created with ${chosen.length === 1 ? "1 account" : `${chosen.length} accounts`}.`);
         }}
       >
         <Field label="Name" name="name" defaultValue={folder?.name} placeholder="Work" autoFocus />
-        {folder && (
-          <div className="logo-row">
-            <FolderLogo folder={folder} />
-            <span>Logo</span>
-            <button type="button" onClick={() => setPickingLogo(true)}>
-              Change
-            </button>
-          </div>
-        )}
+        <div className="logo-row">
+          <FolderLogo folder={folder ?? { name: "", logo: newLogo }} />
+          <span>
+            Logo
+            {!folder && <small>{newLogo ? "Chosen by you" : "A folder icon, unless you choose one"}</small>}
+          </span>
+          <button type="button" onClick={() => setPickingLogo(true)}>
+            Change
+          </button>
+        </div>
         {!folder && props.accounts.length > 0 && (
           <fieldset className="pick-accounts">
             <legend>Accounts to put in it</legend>
@@ -484,7 +521,7 @@ function FolderDialog(props: {
                     <input type="checkbox" name="account" value={account.id} />
                     <ServiceLogo service={nameOf(account)} logo={account.logo} size="small" />
                     <span>
-                      {nameOf(account)}
+                      <b>{nameOf(account)}</b>
                       {details.length > 0 && <small className="muted">{details.join(" · ")}</small>}
                     </span>
                   </label>
@@ -505,5 +542,7 @@ function FolderDialog(props: {
       )}
       <ErrorText text={error} />
     </Modal>
+    {logoPicker}
+    </>
   );
 }

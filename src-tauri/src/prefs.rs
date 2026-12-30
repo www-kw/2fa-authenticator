@@ -20,8 +20,8 @@ use crate::{
 
 const MAX_FILE_LEN: u64 = 4096;
 /// The page backgrounds in `styles.css`, shown before the page has loaded.
-const DARK_BACKGROUND: Color = Color(0x0b, 0x0a, 0x14, 0xff);
-const LIGHT_BACKGROUND: Color = Color(0xf1, 0xef, 0xfb, 0xff);
+const DARK_BACKGROUND: Color = Color(0x0a, 0x0b, 0x0d, 0xff);
+const LIGHT_BACKGROUND: Color = Color(0xf2, 0xf3, 0xf5, 0xff);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,8 +107,8 @@ impl Prefs {
     }
 }
 
-/// Changes the theme of a window that is already open: its title bar and the color behind the
-/// page. The page changes its own colors.
+/// Changes the theme of a window that is already open: the line Windows draws around it and the
+/// color behind the page. The page changes its own colors, its frame included.
 pub fn apply(window: &WebviewWindow, theme: Theme) -> Result<()> {
     window.set_theme(theme.for_window()).map_err(|_| Error::Platform("The theme could not be applied.".into()))?;
     paint_background(window);

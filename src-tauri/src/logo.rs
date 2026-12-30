@@ -33,6 +33,21 @@ impl Logo {
 
     /// Decodes a picture the user picked and draws it again, small. Nothing of
     /// the original file is kept, so the interface only ever shows our own PNG.
+    /// Makes a logo that the interface sent safe to keep. The interface is not trusted: a name
+    /// is checked, and a picture is drawn again, even one this side handed out a moment ago.
+    pub fn checked(self) -> Result<Self> {
+        match self {
+            Self::Builtin(name) => Self::builtin(&name),
+            Self::Image(data) => {
+                let refused = || Error::invalid("That image could not be used.");
+                if data.len() > MAX_IMAGE_CHARS {
+                    return Err(refused());
+                }
+                Self::from_image(&BASE64.decode(data.as_bytes()).map_err(|_| refused())?)
+            }
+        }
+    }
+
     pub fn from_image(file: &[u8]) -> Result<Self> {
         let picture = load_image(file)?;
         let fits = picture.width().max(picture.height()) <= IMAGE_SIDE;
@@ -107,6 +122,19 @@ mod tests {
         }
         for data in ["", "not base64!", "aGVsbG8=", &"A".repeat(MAX_IMAGE_CHARS + 4)] {
             assert!(!Logo::Image(data.into()).is_valid(), "{:?}", &data[..data.len().min(12)]);
+        }
+    }
+
+    #[test]
+    fn a_logo_from_the_interface_is_checked_or_drawn_again() {
+        assert_eq!(Logo::Builtin("github".into()).checked().unwrap(), Logo::Builtin("github".into()));
+        assert!(Logo::Builtin("../x".into()).checked().is_err());
+        let big = BASE64.encode(&picture(600, 300, ImageFormat::Png));
+        let Logo::Image(kept) = Logo::Image(big).checked().unwrap() else { panic!() };
+        let small = image::load_from_memory(&BASE64.decode(kept.as_bytes()).unwrap()).unwrap();
+        assert_eq!((small.width(), small.height()), (128, 64));
+        for data in ["", "not base64!", "aGVsbG8=", &"A".repeat(MAX_IMAGE_CHARS + 4)] {
+            assert!(Logo::Image(data.into()).checked().is_err());
         }
     }
 

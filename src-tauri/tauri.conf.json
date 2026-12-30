@@ -15,13 +15,15 @@
         "create": false,
         "title": "2FA Authenticator",
         "width": 380,
-        "height": 680,
+        "height": 716,
+        "decorations": false,
+        "shadow": true,
         "resizable": false,
         "maximizable": false,
         "preventOverflow": true,
         "center": true,
         "theme": "Dark",
-        "backgroundColor": "#0b0a14",
+        "backgroundColor": "#0a0b0d",
         "contentProtected": true,
         "incognito": true
       }

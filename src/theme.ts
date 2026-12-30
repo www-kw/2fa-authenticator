@@ -4,7 +4,7 @@ export type Theme = "system" | "light" | "dark";
 
 /**
  * Makes the page use a theme: "system" means no theme of its own, so that the
- * stylesheet follows Windows. The Rust side changes the title bar to match.
+ * stylesheet follows Windows. The Rust side changes the window to match.
  */
 export function showTheme(theme: Theme) {
   const root = document.documentElement;

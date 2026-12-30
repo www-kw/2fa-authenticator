@@ -1,93 +1,81 @@
-/** Small moving pictures for the top of a page. Decorative only. */
+/**
+ * Small line drawings for the top of a page, each with one quiet movement that
+ * says what the page does. Decorative only. Their parts are styled and moved by
+ * the stylesheet: see ".hero-art" there.
+ */
 
-const SHIELD = "M0 -27 23 -18.500V1c0 15-9.200 25-23 31-13.800-6-23-16-23-31v-19.500Z";
+const MIDDLE = 57;
 
-function Shield({ x }: { x: number }) {
+/** The vault's dial, as on the lock screen: a rim, marks that turn a notch, a knob, and a pointer. */
+function Dial({ x, late, fills }: { x: number; late?: boolean; fills?: boolean }) {
   return (
-    <g transform={`translate(${x} 60)`}>
-      <path className="shape" d={SHIELD} />
-      <path className="line" d="M-5.500 -1v-4.500a5.500 5.500 0 0 1 11 0V-1" />
-      <rect className="solid" x="-9" y="-1" width="18" height="14" rx="3.500" />
+    <g transform={`translate(${x} ${MIDDLE})`}>
+      <circle className="rule" r="25" />
+      <g className={late ? "notches late" : "notches"}>
+        {Array.from({ length: 12 }, (_, i) => (
+          <path key={i} className="rule" d="M0 -20.500v4.500" transform={`rotate(${i * 30})`} />
+        ))}
+      </g>
+      <circle className="rule knob" r="8.500" />
+      <path className="pointer" d="M-3.500 -33h7L0 -28Z" />
+      {/* A line that runs once round the rim, starting from the top. */}
+      {fills && <circle className="rule sweep" r="25" pathLength={1} transform="rotate(-90)" />}
     </g>
   );
 }
 
-/** A file: a page with a folded corner and a padlock on it. */
-function BackupFile({ x }: { x: number }) {
+/** A file. With `written`, its lines are written one after another. */
+function Page({ x, written }: { x: number; written?: boolean }) {
   return (
-    <g transform={`translate(${x} 60)`}>
-      <path className="shape" d="M-20 -30h26l14 14v42a4 4 0 0 1-4 4h-36a4 4 0 0 1-4-4v-52a4 4 0 0 1 4-4Z" />
-      <path className="line" d="M6 -30v10a4 4 0 0 0 4 4h10" />
-      <path className="line" d="M-4.500 4v-3.500a4.500 4.500 0 0 1 9 0V4" />
-      <rect className="solid" x="-7.500" y="4" width="15" height="11.500" rx="3" />
+    <g transform={`translate(${x} ${MIDDLE})`} className={written ? "written" : undefined}>
+      <path className="rule" d="M-14 -24h21l11 11v33a4 4 0 0 1-4 4h-28a4 4 0 0 1-4-4v-40a4 4 0 0 1 4-4Z" />
+      <path className="rule" d="M7 -24v7a4 4 0 0 0 4 4h7" />
+      {[-4, 3, 10, 17].map((y, i) => (
+        <path key={y} className="rule text" pathLength={1} d={`M-10 ${y}h${i === 3 ? 12 : 20}`} />
+      ))}
     </g>
   );
 }
 
-function Flow() {
+/** A line from one thing to the other, with a short stroke that runs along it. */
+function Link({ from, to }: { from: number; to: number }) {
+  const d = `M${from} ${MIDDLE}H${to}`;
   return (
     <>
-      <path className="flow" d="M97 60h40" />
-      <path className="line" d="m136 53 8 7-8 7" />
+      <path className="rule faint" d={d} />
+      <path className="rule runner" pathLength={1} d={d} />
     </>
   );
 }
 
-const Twinkles = ({ at }: { at: [number, number, number][] }) => (
-  <>
-    {at.map(([x, y, r]) => (
-      <circle key={`${x} ${y}`} className="twinkle" cx={x} cy={y} r={r} />
-    ))}
-  </>
-);
-
 export function HeroArt({ kind }: { kind: "backup" | "restore" | "password" }) {
   return (
-    <div className="card hero-art" aria-hidden="true">
-      <svg viewBox="0 0 240 120" preserveAspectRatio="xMidYMid meet">
+    <div className="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 240 114" preserveAspectRatio="xMidYMid meet">
+        {/* The dial turns a notch, something runs across, and the file is written. */}
         {kind === "backup" && (
           <>
-            <g className="floats">
-              <Shield x={62} />
-            </g>
-            <Flow />
-            <g className="floats late">
-              <BackupFile x={178} />
-            </g>
-            <Twinkles at={[[120, 30, 2.500], [22, 34, 2], [218, 92, 2.500], [112, 96, 1.800]]} />
+            <Dial x={77} />
+            <Link from={113} to={141} />
+            <Page x={169} written />
           </>
         )}
+        {/* Something runs from the file, the rim of the dial fills, and the dial turns a notch. */}
         {kind === "restore" && (
           <>
-            <g className="floats">
-              <BackupFile x={62} />
-            </g>
-            <Flow />
-            <g className="floats late">
-              <Shield x={178} />
-            </g>
-            <Twinkles at={[[120, 30, 2.500], [20, 90, 2], [220, 30, 2.500], [124, 94, 1.800]]} />
+            <Page x={71} />
+            <Link from={99} to={127} />
+            <Dial x={163} late fills />
           </>
         )}
+        {/* The dots of a password are taken away and put back new, one after another. */}
         {kind === "password" && (
           <>
-            <circle className="faint" cx="120" cy="60" r="47" strokeDasharray="2 9" />
-            {/* Two arrows chasing each other round the padlock: the old password out, the new one in. */}
-            <g className="spins">
-              <path className="line" d="M120 22a38 38 0 0 1 36.500 27.500" />
-              <path className="line" d="m160 38-3 12-11.500-4" />
-              <path className="line" d="M120 98a38 38 0 0 1-36.500-27.500" />
-              <path className="line" d="m80 82 3-12 11.500 4" />
-              {/* Keeps the group's box square, so it turns about its middle. */}
-              <circle cx="120" cy="60" r="40" fill="none" />
-            </g>
-            <g className="floats">
-              <path className="line" d="M111 57v-6.500a9 9 0 0 1 18 0V57" />
-              <rect className="shape" x="104" y="57" width="32" height="25" rx="6" />
-              <circle className="solid" cx="120" cy="67.500" r="3.200" />
-              <path className="line" d="M120 69.500v5" />
-            </g>
-            <Twinkles at={[[36, 34, 2.500], [204, 88, 2.500], [198, 30, 2], [42, 90, 1.800]]} />
+            <Dial x={62} />
+            <rect className="rule field" x="104" y="40" width="102" height="34" rx="9" />
+            {Array.from({ length: 6 }, (_, i) => (
+              <circle key={i} className="dot" cx={121 + i * 13.6} cy={MIDDLE} r="3.200" />
+            ))}
           </>
         )}
       </svg>

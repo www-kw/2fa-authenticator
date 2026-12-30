@@ -1,68 +1,123 @@
-import { useCallback, useRef, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createLockScene, type GatePhase, type LockInput } from "./lockScene";
 import { reducedMotion } from "./slide";
 
-/** What the form under the picture is doing. */
-export type GatePhase = "idle" | "busy" | "failed";
+export type { GatePhase };
+
+/** What ties the picture to the form under it. */
+export interface LockArtLink {
+  el: React.RefObject<HTMLDivElement | null>;
+  heard: { filled: boolean; taps: number };
+  /** Set by the picture while it is on the page: something changed, draw again. */
+  wake: () => void;
+}
 
 /**
- * The moving picture on the lock screen, and the handler that makes it react to
+ * The moving picture on the lock screen, and the handlers that make it react to
  * typing. It is told only that a key was pressed and whether the field is empty:
  * what was typed never comes here.
  */
 export function useLockArt() {
-  const art = useRef<HTMLDivElement>(null);
-  const drain = useRef(0);
+  const el = useRef<HTMLDivElement>(null);
+  const art = useMemo<LockArtLink>(() => ({ el, heard: { filled: false, taps: 0 }, wake: () => {} }), []);
 
-  const onInput = useCallback((event: FormEvent) => {
-    const el = art.current;
-    const field = event.target;
-    if (!el || !(field instanceof HTMLInputElement) || field.type !== "password") return;
-    el.dataset.filled = String(field.value !== "");
-    // Charges at once, then the stylesheet lets it drain slowly.
-    el.style.transitionDuration = "0.08s";
-    el.style.setProperty("--energy", "1");
-    clearTimeout(drain.current);
-    drain.current = window.setTimeout(() => {
-      el.style.transitionDuration = "";
-      el.style.setProperty("--energy", "0");
-    }, 130);
-    if (reducedMotion()) return;
-    const ripple = document.createElement("span");
-    ripple.className = "ripple";
-    el.append(ripple);
-    const done = () => ripple.remove();
-    ripple
-      .animate(
-        [
-          { scale: 0.6, opacity: 0.85 },
-          { scale: 1.55, opacity: 0 },
-        ],
-        { duration: 640, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" },
-      )
-      .finished.then(done, done);
-  }, []);
+  const hear = useCallback(
+    (filled: boolean, tapped: boolean) => {
+      art.heard.filled = filled;
+      if (tapped) art.heard.taps++;
+      // The glow behind the picture is the stylesheet's.
+      if (el.current) el.current.dataset.filled = String(filled);
+      art.wake();
+    },
+    [art],
+  );
 
-  return { art, onInput };
+  const onInput = useCallback(
+    (event: FormEvent) => {
+      const field = event.target;
+      if (field instanceof HTMLInputElement && field.type === "password") hear(field.value !== "", true);
+    },
+    [hear],
+  );
+  /** For when the fields are emptied without an event to say so. */
+  const empty = useCallback(() => hear(false, false), [hear]);
+
+  return { art, onInput, empty };
 }
 
-export function LockArt({ art, phase }: { art: React.RefObject<HTMLDivElement | null>; phase: GatePhase }) {
+/** No slower than this many pictures a second is assumed, so that a pause is not a jump. */
+const SLOWEST_FRAME = 0.05;
+
+export function LockArt({ art, phase }: { art: LockArtLink; phase: GatePhase }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [plain, setPlain] = useState(false);
+  const now = useRef(phase);
+  now.current = phase;
+
+  useEffect(() => {
+    const scene = canvas.current && createLockScene(canvas.current);
+    if (!scene) return setPlain(true);
+    const read = (): LockInput => ({ ...art.heard, phase: now.current });
+    // Nothing moves while the window is out of sight or another one is being used.
+    const watched = () => document.visibilityState === "visible" && document.hasFocus();
+    let frame = 0;
+    let last = 0;
+
+    const tick = (time: number) => {
+      frame = 0;
+      scene.step(last ? Math.min(SLOWEST_FRAME, (time - last) / 1000) : 1 / 60, read());
+      scene.draw();
+      last = time;
+      if (watched()) frame = requestAnimationFrame(tick);
+      else last = 0;
+    };
+    const wake = () => {
+      if (reducedMotion()) {
+        scene.settle(read());
+        scene.draw();
+      } else if (!frame) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    const lost = (event: Event) => {
+      event.preventDefault();
+      setPlain(true);
+    };
+
+    art.wake = wake;
+    scene.settle(read());
+    scene.draw();
+    wake();
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
+    canvas.current?.addEventListener("webglcontextlost", lost);
+    const el = canvas.current;
+    return () => {
+      art.wake = () => {};
+      cancelAnimationFrame(frame);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
+      el?.removeEventListener("webglcontextlost", lost);
+      scene.dispose();
+    };
+  }, [art]);
+
+  // The loop reads the phase by itself, but a still picture has to be drawn again.
+  useEffect(() => art.wake(), [art, phase]);
+
   return (
-    <div className="lock-art" ref={art} data-phase={phase} aria-hidden="true">
-      <span className="halo" />
-      <svg className="dashes" viewBox="0 0 156 156">
-        <circle cx="78" cy="78" r="75" />
-      </svg>
-      <span className="arc" />
-      <span className="spark">
-        <i />
-      </span>
-      <span className="core">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round">
-          <path d="M12 2.500 19.500 5.200v6.300c0 4.800-3 8-7.500 10-4.500-2-7.500-5.200-7.500-10V5.200Z" />
-          <path d="M10.300 11V9.700a1.700 1.700 0 0 1 3.400 0V11" />
-          <rect className="body" x="8.900" y="11" width="6.200" height="4.600" rx="1.100" fill="currentColor" />
+    <div className="lock-art" ref={art.el} data-phase={phase} aria-hidden="true">
+      <canvas ref={canvas} hidden={plain} />
+      {plain && (
+        <svg viewBox="0 0 64 64" fill="none" strokeLinecap="round">
+          <circle className="rim" cx="32" cy="34" r="25" strokeWidth={3} />
+          <circle className="face" cx="32" cy="34" r="20.500" />
+          <path className="marks" d="M32 16v4M50 34h-4M32 52v-4M14 34h4M44.700 21.300l-2.500 2.500M44.700 46.700l-2.500-2.500M19.300 46.700l2.500-2.500M19.300 21.300l2.500 2.500" strokeWidth={1.600} />
+          <circle className="knob" cx="32" cy="34" r="8.500" />
+          <path className="marks" d="M32 28v4" strokeWidth={2} />
+          <path className="mark" d="M29 3.500h6L32 8.500Z" />
         </svg>
-      </span>
+      )}
     </div>
   );
 }

@@ -1,4 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type InputHTMLAttributes,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { errorText } from "./api";
 import { Icon, type IconName } from "./icons";
 import { reducedMotion } from "./slide";
@@ -34,7 +44,7 @@ export function Page(props: { title?: string; onBack: () => void; actions?: Reac
 
   // Before paint, so the page slides in already at its top.
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
+    document.body.scrollTo(0, 0);
     // Moves keyboard and screen reader users along, unless a field took focus.
     if (!main.current?.contains(document.activeElement)) main.current?.focus({ preventScroll: true });
   }, []);
@@ -63,16 +73,42 @@ export function Page(props: { title?: string; onBack: () => void; actions?: Reac
   );
 }
 
-const MODAL_LEAVES_MS = 170;
+const SHEET_LEAVES_MS = 240;
+
+/** How many sheets, and copies of sheets on their way out, are on the page. */
+let sheets = 0;
 
 /**
- * Fades out a copy of a dialog that is about to be removed. Dialogs close by
- * being taken off the page, wherever that is decided, so there is nothing left
- * to animate: this leaves a lifeless copy in its place for a moment. A copy
- * holds no typed text, because copying an element does not copy what was typed.
+ * Stops the page behind a sheet from scrolling, until the function it returns
+ * is called. The page's scroll bar goes, so that a sheet reaches both edges of
+ * the window, and padding of the bar's width keeps the page from moving.
  */
-function fadeOutCopy(dialog: HTMLDialogElement) {
-  if (!dialog.open || reducedMotion()) return;
+function holdPage() {
+  const root = document.documentElement;
+  if (sheets++ === 0) {
+    // The page scrolls inside the body, under the window's frame.
+    root.style.setProperty("--scroll-bar", `${document.body.offsetWidth - document.body.clientWidth}px`);
+    root.dataset.sheet = "";
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (--sheets > 0) return;
+    delete root.dataset.sheet;
+    root.style.removeProperty("--scroll-bar");
+  };
+}
+
+/**
+ * Makes a copy of a sheet that is about to be removed, and returns what slides
+ * the copy away. Sheets close by being taken off the page, wherever that is
+ * decided, so there is nothing left to animate: a lifeless copy stands in for a
+ * moment. It holds no typed text, because copying an element does not copy what
+ * was typed.
+ */
+function copyToSlideOut(dialog: HTMLDialogElement): () => Promise<void> {
+  if (!dialog.open || reducedMotion()) return async () => {};
   const box = dialog.getBoundingClientRect();
   const ghost = dialog.cloneNode(true) as HTMLDialogElement;
   ghost.classList.add("modal-ghost");
@@ -80,30 +116,56 @@ function fadeOutCopy(dialog: HTMLDialogElement) {
   ghost.setAttribute("aria-hidden", "true");
   ghost.removeAttribute("aria-labelledby");
   ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-  const shade = document.createElement("div");
-  shade.className = "modal-shade";
-  document.body.append(shade, ghost);
+  // The place it was measured at includes how far it had been pulled down.
+  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, translate: "none" });
   // Lists inside keep the place they were scrolled to.
-  const [from, to] = [dialog.querySelectorAll("*"), ghost.querySelectorAll("*")];
-  from.forEach((el, i) => el.scrollTop > 0 && to[i] && (to[i].scrollTop = el.scrollTop));
-  const timing = { duration: MODAL_LEAVES_MS, easing: "cubic-bezier(0.5, 0, 0.8, 0.4)", fill: "forwards" as const };
-  shade.animate([{ opacity: 1 }, { opacity: 0 }], timing);
-  const gone = () => {
-    ghost.remove();
-    shade.remove();
+  const scrolled = [...dialog.querySelectorAll("*")].map((el) => el.scrollTop);
+  return () => {
+    const shade = document.createElement("div");
+    shade.className = "modal-shade";
+    document.body.append(shade, ghost);
+    ghost.querySelectorAll("*").forEach((el, i) => (el.scrollTop = scrolled[i] ?? 0));
+    const timing = { duration: SHEET_LEAVES_MS, easing: "cubic-bezier(0.5, 0, 0.85, 0.45)", fill: "forwards" as const };
+    shade.animate([{ opacity: 1 }, { opacity: 0 }], timing);
+    const gone = () => {
+      ghost.remove();
+      shade.remove();
+    };
+    return ghost.animate([{ translate: "0 0" }, { translate: `0 ${window.innerHeight - box.top}px` }], timing).finished.then(gone, gone);
   };
-  ghost.animate([{ opacity: 1 }, { opacity: 0, scale: 0.95, translate: "0 10px" }], timing).finished.then(gone, gone);
 }
 
+/** How far down a sheet must be pulled to be sent away, and how fast a short flick must be. */
+const PULL_CLOSES_PX = 110;
+const FLICK_PX_PER_MS = 0.7;
+
+/**
+ * A sheet that slides up from the bottom edge of the window. It is on the page
+ * for as long as its owner shows it. Its close button, Escape, a press outside
+ * it and pulling it down by its top all ask the owner to take it away.
+ */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  // Runs while the dialog is still on the page, just before it is taken off.
+  const shown = useRef(false);
+  const pressedOutside = useRef(false);
+
   useLayoutEffect(() => {
     const dialog = ref.current;
-    return () => void (dialog && fadeOutCopy(dialog));
+    const release = holdPage();
+    shown.current = true;
+    // Runs while the sheet is still on the page, just before it is taken off.
+    return () => {
+      shown.current = false;
+      const slideOut = dialog ? copyToSlideOut(dialog) : async () => {};
+      // Closed while it is still on the page, the keyboard goes back to where it was before the sheet.
+      dialog?.close();
+      // While developing, React takes every new part off the page once and puts it straight back.
+      // Then there is nothing to slide away.
+      queueMicrotask(() => void (shown.current ? Promise.resolve() : slideOut()).then(release));
+    };
   }, []);
+
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
@@ -111,6 +173,41 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     dialog?.querySelector<HTMLInputElement>("form input, input[type=search]")?.focus();
     return () => dialog?.close();
   }, []);
+
+  /** Lets the top of the sheet be pulled down. Far or fast enough sends the sheet away. */
+  function pull(event: PointerEvent<HTMLElement>) {
+    const dialog = ref.current;
+    if (!dialog || event.button !== 0 || (event.target as Element).closest("button")) return;
+    const handle = event.currentTarget;
+    const from = event.clientY;
+    let last = { y: from, time: event.timeStamp, speed: 0 };
+    handle.setPointerCapture(event.pointerId);
+    const move = (e: globalThis.PointerEvent) => {
+      const time = Math.max(1, e.timeStamp - last.time);
+      last = { y: e.clientY, time: e.timeStamp, speed: (e.clientY - last.y) / time };
+      dialog.style.translate = `0 ${Math.max(0, e.clientY - from)}px`;
+    };
+    const end = (e: globalThis.PointerEvent) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      const pulled = Math.max(0, e.clientY - from);
+      const away = e.type === "pointerup" && (pulled > PULL_CLOSES_PX || (pulled > 24 && last.speed > FLICK_PX_PER_MS));
+      if (away) return onClose();
+      dialog.style.translate = "";
+      if (pulled > 0 && !reducedMotion()) {
+        dialog.animate([{ translate: `0 ${pulled}px` }, { translate: "0 0" }], { duration: 200, easing: "cubic-bezier(0.2, 0.9, 0.3, 1)" });
+      }
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  /** The dimmed page around a sheet belongs to the sheet, so a press there arrives here. */
+  const isOutside = (event: { target: EventTarget; clientY: number }) =>
+    !!ref.current && event.target === ref.current && event.clientY < ref.current.getBoundingClientRect().top;
+
   return (
     <dialog
       ref={ref}
@@ -119,12 +216,16 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         e.preventDefault();
         onClose();
       }}
+      // Both ends of the press, so that selecting text and letting go outside closes nothing.
+      onPointerDown={(e) => (pressedOutside.current = isOutside(e))}
+      onClick={(e) => pressedOutside.current && isOutside(e) && onClose()}
     >
-      <header className="modal-head">
+      <header className="modal-head" onPointerDown={pull}>
+        <span className="sheet-grip" aria-hidden="true" />
         <h2 id={titleId}>{title}</h2>
         <IconButton icon="close" label="Close" onClick={onClose} />
       </header>
-      {children}
+      <div className="sheet-body">{children}</div>
     </dialog>
   );
 }

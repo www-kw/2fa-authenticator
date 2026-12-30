@@ -262,8 +262,8 @@ impl Session {
         })
     }
 
-    /// The accounts named are moved into the new folder.
-    pub fn create_folder(&mut self, name: &str, accounts: &[String]) -> Result<()> {
+    /// The accounts named are moved into the new folder. Without a logo it shows a folder icon.
+    pub fn create_folder(&mut self, name: &str, accounts: &[String], logo: Option<Logo>) -> Result<()> {
         self.change(|data| {
             if data.folders.len() >= MAX_FOLDERS {
                 return Err(Error::invalid(format!("You can have up to {MAX_FOLDERS} folders.")));
@@ -274,7 +274,7 @@ impl Session {
                 let account = data.accounts.iter_mut().find(|a| a.id == *wanted).ok_or(Error::NotFound)?;
                 account.folder_id = Some(id.clone());
             }
-            data.folders.push(Folder { id, name, collapsed: false, logo: None });
+            data.folders.push(Folder { id, name, collapsed: false, logo });
             Ok(())
         })
     }
@@ -705,6 +705,22 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_can_start_with_a_logo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session(&dir);
+        s.create(PW).unwrap();
+        s.create_folder("Plain", &[], None).unwrap();
+        s.create_folder("Work", &[], Some(Logo::Builtin("icon-briefcase".into()))).unwrap();
+        let folders = s.view(0).unwrap().folders;
+        assert_eq!(folders[0].logo, None);
+        assert_eq!(folders[1].logo, Some(Logo::Builtin("icon-briefcase".into())));
+        // Saved with the folder, not only kept in memory.
+        s.lock();
+        s.unlock(PW).unwrap();
+        assert_eq!(s.view(0).unwrap().folders[1].logo, Some(Logo::Builtin("icon-briefcase".into())));
+    }
+
+    #[test]
     fn folders_and_order_are_saved() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = session(&dir);
@@ -712,9 +728,9 @@ mod tests {
         for name in ["a", "b", "c"] {
             s.add(account(name, name.as_bytes())).unwrap();
         }
-        s.create_folder("Work", &[]).unwrap();
-        s.create_folder("Home", &[]).unwrap();
-        assert!(s.create_folder(" work ", &[]).is_err() && s.create_folder("  ", &[]).is_err());
+        s.create_folder("Work", &[], None).unwrap();
+        s.create_folder("Home", &[], None).unwrap();
+        assert!(s.create_folder(" work ", &[], None).is_err() && s.create_folder("  ", &[], None).is_err());
 
         let view = s.view(0).unwrap();
         let ids: Vec<_> = view.accounts.iter().map(|a| a.id.clone()).collect();
@@ -770,8 +786,8 @@ mod tests {
         for name in ["x", "y"] {
             a.add(account(name, name.as_bytes())).unwrap();
         }
-        a.create_folder("Work", &[]).unwrap();
-        a.create_folder("New", &[]).unwrap();
+        a.create_folder("Work", &[], None).unwrap();
+        a.create_folder("New", &[], None).unwrap();
         let view = a.view(0).unwrap();
         let accounts = (0..2)
             .map(|i| Placement { id: view.accounts[i].id.clone(), folder_id: Some(view.folders[i].id.clone()) })
@@ -785,7 +801,7 @@ mod tests {
 
         let mut b = session(&two);
         b.create(PW).unwrap();
-        b.create_folder("work", &[]).unwrap();
+        b.create_folder("work", &[], None).unwrap();
         b.stage(Imported { accounts: data.accounts, folders: data.folders, ..Default::default() }).unwrap();
         b.confirm_import(&[0, 1]).unwrap();
         assert_eq!(order(&b), [("x".into(), Some("work".into())), ("y".into(), Some("New".into()))]);
@@ -804,13 +820,13 @@ mod tests {
             s.add(account(name, name.as_bytes())).unwrap();
         }
         let ids: Vec<_> = s.view(0).unwrap().accounts.iter().map(|a| a.id.clone()).collect();
-        s.create_folder("Old", &ids[..2]).unwrap();
-        s.create_folder("Work", &[ids[2].clone(), ids[0].clone()]).unwrap();
+        s.create_folder("Old", &ids[..2], None).unwrap();
+        s.create_folder("Work", &[ids[2].clone(), ids[0].clone()], None).unwrap();
         let pair = |a: &str, f: &str| (a.to_string(), Some(f.to_string()));
         assert_eq!(order(&s), [pair("a", "Work"), pair("b", "Old"), pair("c", "Work")]);
 
         // An account that is gone stops the whole thing: no half-made folder.
-        assert!(matches!(s.create_folder("Broken", &[ids[1].clone(), "missing".into()]), Err(Error::NotFound)));
+        assert!(matches!(s.create_folder("Broken", &[ids[1].clone(), "missing".into()], None), Err(Error::NotFound)));
         assert_eq!(s.view(0).unwrap().folders.len(), 2);
         assert_eq!(order(&s)[1], pair("b", "Old"));
     }
@@ -851,7 +867,7 @@ mod tests {
         let mut s = session(&dir);
         s.create(PW).unwrap();
         s.add(account("a", b"k")).unwrap();
-        s.create_folder("Work", &[]).unwrap();
+        s.create_folder("Work", &[], None).unwrap();
         let view = s.view(0).unwrap();
         let (account, folder) = (LogoTarget::Account(view.accounts[0].id.clone()), LogoTarget::Folder(view.folders[0].id.clone()));
         s.set_logo(&account, Some(Logo::Builtin("github".into()))).unwrap();

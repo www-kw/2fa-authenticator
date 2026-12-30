@@ -122,6 +122,10 @@ export const api = {
   createVault: (password: string) => invoke<void>("create_vault", { password }),
   unlock: (password: string) => invoke<void>("unlock", { password }),
   lock: () => invoke<void>("lock"),
+  /** For the window's own frame. Moving starts with the mouse button down, and ends when it is let go. */
+  windowDrag: () => invoke<void>("window_drag"),
+  windowMinimize: () => invoke<void>("window_minimize"),
+  windowClose: () => invoke<void>("window_close"),
   touch: () => invoke<void>("touch"),
   listCodes: () => invoke<Listing>("list_codes"),
   copyCode: (id: string) => invoke<number>("copy_code", { id }),
@@ -132,8 +136,11 @@ export const api = {
   setLogo: (target: LogoTarget, name: string | null) => invoke<void>("set_logo", { target, name }),
   /** Opens a file dialog. Resolves to false if the user closed it. */
   chooseLogoImage: (target: LogoTarget) => invoke<boolean>("choose_logo_image", { target }),
-  /** The accounts named are moved into the new folder. */
-  createFolder: (name: string, accounts: string[]) => invoke<void>("create_folder", { name, accounts }),
+  /** For something not saved yet. Opens a file dialog, and saves nothing. Null if the user closed it. */
+  pickLogoImage: () => invoke<Logo | null>("pick_logo_image"),
+  /** The accounts named are moved into the new folder. A null logo is the automatic one. */
+  createFolder: (name: string, accounts: string[], logo: Logo | null) =>
+    invoke<void>("create_folder", { name, accounts, logo }),
   renameFolder: (id: string, name: string) => invoke<void>("rename_folder", { id, name }),
   setFolderCollapsed: (id: string, collapsed: boolean) =>
     invoke<void>("set_folder_collapsed", { id, collapsed }),

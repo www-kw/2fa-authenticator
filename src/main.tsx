@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { App } from "./App";
+import { Frame } from "./Frame";
 import "./styles.css";
 import { showTheme } from "./theme";
 
@@ -16,6 +17,7 @@ window.addEventListener("contextmenu", (e) => {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <Frame />
     <App />
   </StrictMode>,
 );

@@ -55,6 +55,28 @@ pub fn lock(window: WebviewWindow) {
     crate::lock_now(window.app_handle());
 }
 
+// The window has no frame from Windows, so the interface draws one. These three are what its
+// frame can do, and all the interface may do to the window.
+
+/// Lets the user move the window. It does nothing unless the mouse button is down, and ends
+/// when the button is let go.
+#[tauri::command(async)]
+pub fn window_drag(window: WebviewWindow) {
+    let moved = window.clone();
+    let _ = window.run_on_main_thread(move || crate::window_frame::start_move(&moved));
+}
+
+#[tauri::command(async)]
+pub fn window_minimize(window: WebviewWindow) {
+    let _ = window.minimize();
+}
+
+/// As the close button of a frame from Windows: the app ends, which locks the vault.
+#[tauri::command(async)]
+pub fn window_close(window: WebviewWindow) {
+    let _ = window.close();
+}
+
 #[tauri::command(async)]
 pub fn touch(state: State<'_, AppState>) -> Result<()> {
     state.session().touch()
@@ -128,10 +150,12 @@ pub fn account_qr(state: State<'_, AppState>, id: String) -> Result<QrView> {
     qr::draw(&link)
 }
 
-/// The accounts named are moved into the new folder.
+/// The accounts named are moved into the new folder. It can start with a logo: the name of one
+/// of the interface's own, or a picture that `pick_logo_image` returned.
 #[tauri::command(async)]
-pub fn create_folder(state: State<'_, AppState>, name: String, accounts: Vec<String>) -> Result<()> {
-    state.session().create_folder(&name, &accounts)
+pub fn create_folder(state: State<'_, AppState>, name: String, accounts: Vec<String>, logo: Option<Logo>) -> Result<()> {
+    let logo = logo.map(Logo::checked).transpose()?;
+    state.session().create_folder(&name, &accounts, logo)
 }
 
 /// Sets one of the interface's own logos by name, or the automatic one with `None`.
@@ -258,6 +282,18 @@ fn pick_file(window: &WebviewWindow, title: &str, filter: &str, extensions: &[&s
     picked.map(|p| p.into_path().map_err(|_| Error::invalid("That file cannot be used."))).transpose()
 }
 
+/// Lets the user pick a picture for something that is not saved yet, such as a folder that is
+/// still being made. Nothing is saved: the small copy drawn from the picture is returned, to
+/// be shown and handed back. `None` means the user closed the file dialog.
+#[tauri::command(async)]
+pub fn pick_logo_image(window: WebviewWindow, state: State<'_, AppState>) -> Result<Option<Logo>> {
+    state.session().touch()?;
+    let Some(path) = pick_file(&window, "Choose a logo", "Images", IMAGE_TYPES)? else {
+        return Ok(None);
+    };
+    Logo::from_image(&vault::read(&path)?).map(Some)
+}
+
 /// `None` means the user closed the file dialog.
 #[tauri::command(async)]
 pub fn scan_image(window: WebviewWindow, state: State<'_, AppState>) -> Result<Option<ImportView>> {
@@ -286,7 +322,7 @@ pub fn get_theme(prefs: State<'_, Prefs>) -> Theme {
     prefs.theme()
 }
 
-/// Changes the window as well as the page, so the title bar matches.
+/// Changes the window as well as the page, so that what Windows draws for it matches.
 #[tauri::command(async)]
 pub fn set_theme(window: WebviewWindow, state: State<'_, AppState>, prefs: State<'_, Prefs>, theme: Theme) -> Result<()> {
     state.session().touch()?;

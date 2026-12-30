@@ -3,6 +3,40 @@
 Versions are MAJOR.MINOR.PATCH. While the app is below 1.0, new features raise the middle number and fixes raise the
 last. A release that changes the vault file says so, because older versions of the app can't open the new file.
 
+## 0.9.0 - 2026-12-30
+
+The vault file is unchanged.
+
+### Added
+
+- A logo can be chosen for a folder while it is being made, in the New folder sheet.
+
+### Changed
+
+- New colors: neutral dark gray with a blue accent, in place of violet. The light theme has the same change.
+- The lock screen has a new picture: the dial of a vault, in three dimensions. Every key you press turns it, one way
+  and then the other. It spins while the password is checked, goes back to zero with a shake and a red light when
+  the password is wrong, and runs round to zero with a green light and turns to face you when it is right. As
+  before, the picture is told that a key was pressed, never which one, and how far the dial turns depends only on
+  how many keys came before. It keeps still while another window is in use.
+- New pictures at the top of the Save backup, Restore and Change master password pages: thin line drawings with
+  one quiet movement each, in place of the icons that floated and twinkled.
+- Password fields have no blinking line. The field is lit while you type in it.
+- Every dialog is now a sheet that slides up from the bottom of the window. Close it with its button, Escape, a
+  click outside it, or by pulling it down by its top.
+- The accounts in the New folder sheet are a compact list, one line each.
+- Panels are flat on every page: one plain color and a thin outline, with no glass, shine or glow. Corners are less
+  rounded. Only what floats over the page, such as a sheet or a message, still blurs what is behind it.
+- Folders follow the view, and are the same size as the account cards in it. In the grid view folders are tiles too,
+  two side by side. One that is open becomes a tray across the window, which holds its tile and then its accounts.
+  Folders and accounts can be dragged in the grid as before.
+- What a search finds is listed in the compact form, whichever view is chosen, so that more of it is in view.
+- In Settings, "Backup codes left" is now "Backup codes", which fits on one line.
+- The window has its own frame in place of the one Windows draws: a slim bar in the app's colors with its name
+  and the buttons to minimize and close. Drag the bar to move the window. The bar stays in use while a sheet is
+  open. The space for the pages is the same as before, and they scroll under the bar. The interface can ask for
+  those three things only: to move, minimize or close its window.
+
 ## 0.8.0 - 2026-12-20
 
 The vault file is unchanged.
