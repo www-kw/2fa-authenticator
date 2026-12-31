@@ -30,15 +30,19 @@ use crate::{
 type Password = Zeroizing<String>;
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     exists: bool,
     unlocked: bool,
+    /// Seconds until a password may be tried, after too many wrong ones. 0 when one may be tried now.
+    wait_seconds: u64,
 }
 
 #[tauri::command(async)]
-pub fn status(state: State<'_, AppState>) -> Status {
+pub fn status(state: State<'_, AppState>, prefs: State<'_, Prefs>) -> Status {
+    let wait_seconds = prefs.unlock_wait(unix_now());
     let session = state.session();
-    Status { exists: session.vault_exists(), unlocked: session.is_unlocked() }
+    Status { exists: session.vault_exists(), unlocked: session.is_unlocked(), wait_seconds }
 }
 
 #[tauri::command(async)]
@@ -47,8 +51,9 @@ pub fn create_vault(state: State<'_, AppState>, password: Password) -> Result<()
 }
 
 #[tauri::command(async)]
-pub fn unlock(state: State<'_, AppState>, password: Password) -> Result<()> {
-    state.session().unlock(&password)
+pub fn unlock(state: State<'_, AppState>, prefs: State<'_, Prefs>, password: Password) -> Result<()> {
+    // The wait after too many wrong passwords is kept here, where the interface cannot skip it.
+    prefs.try_unlock(unix_now(), || state.session().unlock(&password))
 }
 
 #[tauri::command(async)]
@@ -353,6 +358,19 @@ pub fn set_theme(window: WebviewWindow, state: State<'_, AppState>, prefs: State
     state.session().touch()?;
     prefs.set_theme(theme)?;
     prefs::apply(&window, theme)
+}
+
+/// How many wrong passwords in a row are let through before a wait. 0 means there is no wait.
+#[tauri::command(async)]
+pub fn get_wrong_password_limit(prefs: State<'_, Prefs>) -> u32 {
+    prefs.wrong_password_limit()
+}
+
+/// Only with the vault open, or the lock screen could switch its own wait off.
+#[tauri::command(async)]
+pub fn set_wrong_password_limit(state: State<'_, AppState>, prefs: State<'_, Prefs>, limit: u32) -> Result<()> {
+    state.session().touch()?;
+    prefs.set_wrong_password_limit(limit)
 }
 
 #[tauri::command(async)]

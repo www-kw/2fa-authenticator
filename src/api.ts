@@ -118,7 +118,8 @@ export const api = {
   checkUpdate: (fresh: boolean) => invoke<Update | null>("check_update", { fresh }),
   /** Does not return if it works: the app closes and the installer restarts it. */
   installUpdate: () => invoke<void>("install_update"),
-  status: () => invoke<{ exists: boolean; unlocked: boolean }>("status"),
+  /** `waitSeconds` is how long until a password may be tried, after too many wrong ones. */
+  status: () => invoke<{ exists: boolean; unlocked: boolean; waitSeconds: number }>("status"),
   createVault: (password: string) => invoke<void>("create_vault", { password }),
   unlock: (password: string) => invoke<void>("unlock", { password }),
   lock: () => invoke<void>("lock"),
@@ -163,6 +164,12 @@ export const api = {
   scanArea: () => invoke<ImportPreview | null>("scan_area"),
   confirmImport: (selected: number[]) => invoke<{ added: number; updated: number }>("confirm_import", { selected }),
   cancelImport: () => invoke<void>("cancel_import"),
+  /**
+   * How many wrong passwords in a row are let through before a wait: 0 for never a wait, or 3, 5
+   * or 10. Kept outside the vault, as it is needed while locked. It can be set only while unlocked.
+   */
+  getWrongPasswordLimit: () => invoke<number>("get_wrong_password_limit"),
+  setWrongPasswordLimit: (limit: number) => invoke<void>("set_wrong_password_limit", { limit }),
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<void>("set_settings", { settings }),
   changePassword: (current: string, next: string) => invoke<void>("change_password", { current, new: next }),

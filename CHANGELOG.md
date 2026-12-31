@@ -3,6 +3,28 @@
 Versions are MAJOR.MINOR.PATCH. New features raise the middle number and fixes raise the last. A release that changes
 the vault file says so, because older versions of the app can't open the new file.
 
+## 1.2.0 - 2026-12-30
+
+The vault file is unchanged.
+
+### Added
+
+- A wait after too many wrong passwords. After five wrong ones in a row the lock screen takes no password for 30
+  seconds, and each further wrong one doubles the wait, up to 15 minutes. The lock screen counts the time down.
+  Closing the app does not end a wait, and the right password clears the count. "Wrong password delay" in Settings
+  sets the limit to 3, 5 or 10, or turns the wait off, and can be changed only while the vault is open. The count is
+  kept in `prefs.json` beside the vault. This slows down someone guessing at the keyboard. It does not protect
+  against someone who can change files on the PC.
+- The app's own tooltips, in place of the ones Windows draws: a small dark label that shows when the pointer rests
+  on a control, or when the Tab key lands on one. They show inside sheets too.
+
+### Changed
+
+- The Lock button slides to the lock screen, as unlocking slides away from it. A lock the app makes by itself, when
+  it was left unused or Windows locked, still switches at once, so that codes do not stay on screen.
+- Opening and closing the search is animated: the search field drops into the place of the title, and the list is
+  uncovered from the top down.
+
 ## 1.1.0 - 2026-12-30
 
 The vault file is unchanged.

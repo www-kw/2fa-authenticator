@@ -72,12 +72,12 @@ export function Frame() {
         2FA Authenticator
       </span>
       <span className="frame-controls">
-        <button type="button" tabIndex={-1} data-window="minimize" aria-label="Minimize window" title="Minimize">
+        <button type="button" tabIndex={-1} data-window="minimize" aria-label="Minimize window" data-tip="Minimize">
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
             <path d="M0.500 5h9" />
           </svg>
         </button>
-        <button type="button" tabIndex={-1} data-window="close" aria-label="Close window" title="Close">
+        <button type="button" tabIndex={-1} data-window="close" aria-label="Close window" data-tip="Close">
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
             <path d="M0.700 0.700l8.600 8.600M9.300 0.700l-8.600 8.600" />
           </svg>

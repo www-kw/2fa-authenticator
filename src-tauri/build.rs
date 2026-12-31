@@ -39,6 +39,8 @@ fn main() {
         "cancel_import",
         "get_theme",
         "set_theme",
+        "get_wrong_password_limit",
+        "set_wrong_password_limit",
         "get_settings",
         "set_settings",
         "change_password",

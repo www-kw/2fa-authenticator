@@ -60,7 +60,7 @@ export function AccountPage(props: {
       }
     >
       <div className="identity">
-        <button className="logo-edit" aria-label="Change logo" title="Change logo" onClick={() => setDialog("logo")}>
+        <button className="logo-edit" aria-label="Change logo" data-tip="Change logo" onClick={() => setDialog("logo")}>
           <ServiceLogo service={name} logo={account.logo} size="large" />
           <span className="badge">
             <Icon name="edit" size={14} />

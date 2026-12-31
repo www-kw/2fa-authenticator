@@ -26,6 +26,7 @@ export function Home(props: {
   /** Where the list was, so going back returns to the same place. */
   scroll: { current: number };
   onSearch: (text: string | null) => void;
+  onLock: () => void;
   onCopy: (account: Code) => void;
   onReveal: (account: Code) => void;
   onView: (view: ListView) => void;
@@ -112,7 +113,7 @@ export function Home(props: {
         <AppMark />
         <div className="topbar-actions">
           {!searching && <IconButton icon="search" label="Search (Ctrl+F)" onClick={() => onSearch("")} />}
-          <IconButton icon="lock" label="Lock" onClick={() => void api.lock()} />
+          <IconButton icon="lock" label="Lock" onClick={props.onLock} />
           <IconButton
             icon="settings"
             label={props.update ? "Settings (update available)" : "Settings"}
@@ -238,13 +239,13 @@ export function Home(props: {
         <button
           className="fab-update"
           aria-label={`Update to version ${props.update.version}`}
-          title={`Update to version ${props.update.version}`}
+          data-tip={`Update to version ${props.update.version}`}
           onClick={props.onUpdate}
         >
           <Icon name="download" size={22} />
         </button>
       )}
-      <button className="primary fab" aria-label="Add account" title="Add account" onClick={props.onAdd}>
+      <button className="primary fab" aria-label="Add account" data-tip="Add account" onClick={props.onAdd}>
         <Icon name="plus" size={26} />
       </button>
 
@@ -265,7 +266,7 @@ export function Home(props: {
 }
 
 const Grip = () => (
-  <span className="grip" title="Drag to move, or press Alt+Up or Alt+Down" aria-hidden="true">
+  <span className="grip" data-tip="Drag to move, or press Alt+Up or Alt+Down" aria-hidden="true">
     <Icon name="grip" size={16} />
   </span>
 );

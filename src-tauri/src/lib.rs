@@ -141,6 +141,8 @@ pub fn run() {
             commands::cancel_import,
             commands::get_theme,
             commands::set_theme,
+            commands::get_wrong_password_limit,
+            commands::set_wrong_password_limit,
             commands::get_settings,
             commands::set_settings,
             commands::change_password,

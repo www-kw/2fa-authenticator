@@ -13,6 +13,9 @@ pub enum Error {
     NoVault,
     #[error("Wrong password, or the file has been damaged or changed.")]
     Decrypt,
+    /// Seconds until a password may be tried again.
+    #[error("Too many wrong passwords. Try again in {}.", wait_text(*.0))]
+    Wait(u64),
     #[error("This is not a valid vault or backup file.")]
     Format,
     #[error("This file was made by a newer version of the app.")]
@@ -31,6 +34,12 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Platform(String),
+}
+
+/// "45 seconds", "1 minute", "8 minutes". Minutes are rounded up, so the time named is never too short.
+fn wait_text(seconds: u64) -> String {
+    let (count, unit) = if seconds < 60 { (seconds, "second") } else { (seconds.div_ceil(60), "minute") };
+    format!("{count} {unit}{}", if count == 1 { "" } else { "s" })
 }
 
 impl Error {
@@ -52,5 +61,17 @@ impl Serialize for Error {
         out.serialize_field("kind", self.kind())?;
         out.serialize_field("message", &self.to_string())?;
         out.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_is_named_in_seconds_or_whole_minutes() {
+        for (seconds, said) in [(1, "1 second"), (30, "30 seconds"), (59, "59 seconds"), (60, "1 minute"), (61, "2 minutes"), (900, "15 minutes")] {
+            assert_eq!(Error::Wait(seconds).to_string(), format!("Too many wrong passwords. Try again in {said}."));
+        }
     }
 }

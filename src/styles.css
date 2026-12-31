@@ -2801,6 +2801,39 @@ input[type="password"]::-ms-reveal {
   }
 }
 
+/* Tooltips: one small dark label, in both themes, put beside what it describes by tooltip.ts. */
+.tip {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: min(232px, calc(100vw - 12px));
+  margin: 0;
+  padding: 5px 9px;
+  overflow: visible;
+  border: 1px solid light-dark(transparent, rgb(255 255 255 / 13%));
+  border-radius: 7px;
+  background: light-dark(#23262c, #2b2e35);
+  box-shadow: 0 6px 22px var(--shadow);
+  color: #f4f5f7;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  animation: tip-in 0.14s ease-out both;
+}
+
+.tip[data-side="above"] {
+  --tip-from: 4px;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--tip-from, -4px);
+  }
+}
+
 /* Changing the theme fades from one to the other. */
 [data-nav="theme"]::view-transition-old(root),
 [data-nav="theme"]::view-transition-new(root) {
@@ -2841,6 +2874,71 @@ input[type="password"]::-ms-reveal {
   animation-direction: reverse;
 }
 
+/* Search: the field drops into the place of the title, which lifts away, and the other way
+   round when the search is closed. The list under them is uncovered from the top down, as if
+   drawn out from under the field. The two have names only for this change, so that a page still
+   slides in one piece. */
+[data-nav="search"] .home .hero {
+  view-transition-name: hero;
+}
+
+[data-nav="search"] .home > main > .search {
+  view-transition-name: search;
+}
+
+/* The old page stays as it is underneath. A fade from one list to the other would show both
+   at once, each through the other, and would dim what the two share on the way. */
+[data-nav="search"]::view-transition-old(root) {
+  animation: none;
+}
+
+[data-nav="search"]::view-transition-new(root) {
+  mask: linear-gradient(#000 76%, transparent) 0 0 / 100% 140vh no-repeat;
+  animation: uncover 0.34s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+
+@keyframes uncover {
+  from {
+    mask-position: 0 -140vh;
+  }
+}
+
+[data-nav="search"]::view-transition-old(hero),
+[data-nav="search"]::view-transition-old(search) {
+  animation: lift-out 0.16s ease-in both;
+}
+
+/* A moment later than the one that leaves, so that the two are not read through each other. */
+[data-nav="search"]::view-transition-new(hero) {
+  animation: settle-in 0.26s 0.06s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+}
+
+[data-nav="search"]::view-transition-new(search) {
+  animation: drop-in 0.26s 0.06s cubic-bezier(0.25, 0.8, 0.3, 1) both;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+    scale: 0.96;
+  }
+}
+
+@keyframes settle-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@keyframes lift-out {
+  to {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+}
+
 @keyframes slide-over {
   from {
     translate: 100% 0;
@@ -2864,6 +2962,7 @@ input[type="password"]::-ms-reveal {
   }
 
   .scan-line,
+  .tip,
   .toast,
   .toast.leaving,
   dialog[open],

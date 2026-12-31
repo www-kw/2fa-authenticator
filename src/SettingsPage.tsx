@@ -7,6 +7,8 @@ import { UpdateCard } from "./UpdateCard";
 
 const AUTO_LOCK = [1, 2, 5, 10, 15, 30, 60];
 const CLIPBOARD = [10, 20, 30, 60, 120];
+/** Wrong passwords in a row before the lock screen makes you wait. 0 is never. */
+const WRONG_PASSWORDS = [0, 3, 5, 10];
 const THEMES: { theme: Theme; name: string }[] = [
   { theme: "system", name: "As Windows" },
   { theme: "light", name: "Light" },
@@ -60,10 +62,25 @@ export function SettingsPage(props: {
   const [error, setError] = useState("");
   /** Kept outside the vault, so the lock screen has it too. */
   const [theme, setTheme] = useState<Theme | null>(null);
+  /** Kept outside the vault too, as the lock screen is what it is about. */
+  const [wrongLimit, setWrongLimit] = useState<number | null>(null);
 
   useEffect(() => {
     api.getTheme().then(setTheme, () => {});
+    api.getWrongPasswordLimit().then(setWrongLimit, () => {});
   }, []);
+
+  async function changeWrongLimit(next: number) {
+    const previous = wrongLimit;
+    setWrongLimit(next);
+    setError("");
+    try {
+      await api.setWrongPasswordLimit(next);
+    } catch (e) {
+      setWrongLimit(previous);
+      setError(errorText(e));
+    }
+  }
 
   async function changeTheme(next: Theme) {
     const previous = theme;
@@ -127,6 +144,26 @@ export function SettingsPage(props: {
                 ))}
               </select>
             </label>
+            {wrongLimit !== null && (
+              <label>
+                <Icon name="shield" size={22} />
+                <span>
+                  Wrong password delay
+                  <small>A wait before the next try: 30 seconds, then doubling, up to 15 minutes</small>
+                </span>
+                <select
+                  aria-label="Wrong password delay"
+                  value={wrongLimit}
+                  onChange={(e) => void changeWrongLimit(Number(e.target.value))}
+                >
+                  {WRONG_PASSWORDS.map((n) => (
+                    <option key={n} value={n}>
+                      {n === 0 ? "Off" : `After ${n}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               <Icon name="clock" size={22} />
               <span>Clear copied codes and keys after</span>

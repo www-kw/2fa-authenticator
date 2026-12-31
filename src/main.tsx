@@ -6,6 +6,7 @@ import { Frame } from "./Frame";
 import { scrollPageWithKeys } from "./pageKeys";
 import "./styles.css";
 import { showTheme } from "./theme";
+import { showTooltips } from "./tooltip";
 
 // The page was told its theme before it drew anything, so this changes nothing that can be seen.
 // It is here for a page loaded again after the theme was changed.
@@ -17,6 +18,7 @@ window.addEventListener("contextmenu", (e) => {
 });
 
 scrollPageWithKeys();
+showTooltips();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

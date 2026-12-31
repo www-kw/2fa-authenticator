@@ -22,7 +22,7 @@ const REVEAL_MS = 15_000;
 /** The version already announced, so unlocking again doesn't repeat it. */
 let announced = "";
 
-export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
+export function Accounts({ onLocked, onLock }: { onLocked: () => Promise<void>; onLock: () => void }) {
   const [listing, setListing] = useState<Listing | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [view, setView] = useState<View>({ name: "home" });
@@ -107,6 +107,14 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
   const back = (next: View) => slide("back", () => setView(next));
   const goHome = () => back({ name: "home" });
   const goSettings = () => back({ name: "settings" });
+  /** Opening and closing the search is animated. Typing in it is not. */
+  const changeSearch = useCallback(
+    (next: string | null) => {
+      if ((next === null) === (search === null)) setSearch(next);
+      else slide("search", () => setSearch(next));
+    },
+    [search],
+  );
 
   const done = (message: string) => {
     slide("back", () => {
@@ -206,7 +214,8 @@ export function Accounts({ onLocked }: { onLocked: () => Promise<void> }) {
           revealedId={revealedId}
           update={update}
           scroll={homeScroll}
-          onSearch={setSearch}
+          onSearch={changeSearch}
+          onLock={onLock}
           onCopy={(a) => void copy(a)}
           onReveal={({ id }) => reveal(id)}
           onView={(listView) => void changeView(listView)}

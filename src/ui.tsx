@@ -29,7 +29,7 @@ export function IconButton(props: {
       className={`icon ${props.className ?? ""}`}
       aria-label={props.label}
       aria-pressed={props.pressed}
-      title={props.label}
+      data-tip={props.label}
       onClick={props.onClick}
     >
       <Icon name={props.icon} filled={props.pressed} />
@@ -288,6 +288,7 @@ export function SecretForm({
   busyLabel,
   onSubmit,
   onPhase,
+  held,
   children,
 }: {
   submit: string;
@@ -296,6 +297,8 @@ export function SecretForm({
   onSubmit: (read: (name: string) => string, readAll: (name: string) => string[]) => Promise<void>;
   /** Told when work starts, and how it ended. */
   onPhase?: (phase: "busy" | "failed" | "idle") => void;
+  /** While set, nothing can be sent, and this is shown where an error would be. */
+  held?: string;
   children: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -303,7 +306,7 @@ export function SecretForm({
 
   async function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || held) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     setBusy(true);
@@ -330,8 +333,15 @@ export function SecretForm({
   return (
     <form onSubmit={handle}>
       {children}
-      <ErrorText text={error} />
-      <button className="primary" disabled={busy}>
+      {/* A timer is not read out every time it changes, as an alert would be. */}
+      {held ? (
+        <p className="error" role="timer">
+          {held}
+        </p>
+      ) : (
+        <ErrorText text={error} />
+      )}
+      <button className="primary" disabled={busy || !!held}>
         {busy ? (busyLabel ?? "Working…") : submit}
       </button>
     </form>

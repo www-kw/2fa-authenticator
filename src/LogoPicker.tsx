@@ -90,7 +90,7 @@ export function LogoPicker(
             className="logo-choice"
             disabled={busy}
             aria-label={choice.title}
-            title={choice.title}
+            data-tip={choice.title}
             aria-pressed={current?.kind === "builtin" && current.value === choice.name}
             onClick={() => void choose(choice.name, "Logo changed.")}
           >

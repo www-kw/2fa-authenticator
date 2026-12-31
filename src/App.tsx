@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Accounts } from "./Accounts";
 import { api, errorText } from "./api";
 import { LockArt, useLockArt, type GatePhase } from "./LockArt";
@@ -11,17 +11,30 @@ type Screen = "loading" | "create" | "locked" | "open";
 export function App() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [error, setError] = useState("");
+  /** Set when the user pressed Lock. That is the one lock that slides. */
+  const byHand = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
       const { exists, unlocked } = await api.status();
       const next = unlocked ? "open" : exists ? "locked" : "create";
-      // Locking is never animated, because that would keep codes on screen longer.
+      // A lock that comes by itself, when the app was left unused or Windows locked, is never
+      // animated, because that would keep codes on screen longer.
       if (next === "open") slide("forward", () => setScreen(next));
+      else if (next === "locked" && byHand.current) slide("back", () => setScreen(next));
       else setScreen(next);
     } catch (e) {
       setError(errorText(e));
     }
+    byHand.current = false;
+  }, []);
+
+  /** The Rust side locks and says so, which brings `refresh`. */
+  const lock = useCallback(() => {
+    byHand.current = true;
+    api.lock().catch(() => {
+      byHand.current = false;
+    });
   }, []);
 
   useEffect(() => {
@@ -31,7 +44,7 @@ export function App() {
   }, [refresh]);
 
   if (screen === "loading") return <ErrorText text={error} />;
-  if (screen === "open") return <Accounts onLocked={refresh} />;
+  if (screen === "open") return <Accounts onLocked={refresh} onLock={lock} />;
   return <Gate create={screen === "create"} onDone={refresh} />;
 }
 
@@ -83,7 +96,57 @@ interface GateForm {
   onPhase: (phase: GatePhase) => void;
 }
 
+/** "45 seconds", "1 minute", "2 minutes 5 seconds". */
+function waitText(seconds: number) {
+  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return [minutes > 0 && count(minutes, "minute"), (rest > 0 || minutes === 0) && count(rest, "second")].filter(Boolean).join(" ");
+}
+
+/**
+ * How long until a password may be tried, in seconds, after too many wrong ones. The Rust side
+ * keeps the wait and refuses to look at a password during it. This only shows it counting down.
+ */
+function useUnlockWait() {
+  /** When the wait ends, by this PC's clock. 0 when there is none. */
+  const [until, setUntil] = useState(0);
+  const [left, setLeft] = useState(0);
+
+  const check = useCallback(async () => {
+    const { waitSeconds } = await api.status();
+    setUntil(waitSeconds > 0 ? Date.now() + waitSeconds * 1000 : 0);
+    setLeft(waitSeconds);
+  }, []);
+
+  // A wait is not over because the app was closed and opened again.
+  useEffect(() => {
+    check().catch(() => {});
+  }, [check]);
+
+  useEffect(() => {
+    if (!until) return;
+    const timer = setInterval(() => {
+      const seconds = Math.ceil((until - Date.now()) / 1000);
+      if (seconds > 0) setLeft(seconds);
+      // It looks over. The Rust side has the last word.
+      else check().catch(() => {});
+    }, 250);
+    return () => clearInterval(timer);
+  }, [until, check]);
+
+  return { left, check };
+}
+
 function Unlock({ onDone, onPhase }: GateForm) {
+  const { left, check } = useUnlockWait();
+  const waiting = left > 0;
+
+  // The field cannot hold the keyboard during a wait, so it is given back afterwards.
+  useEffect(() => {
+    if (!waiting) document.querySelector<HTMLInputElement>(".gate input")?.focus();
+  }, [waiting]);
+
   return (
     <>
       <h1>Vault locked</h1>
@@ -92,12 +155,19 @@ function Unlock({ onDone, onPhase }: GateForm) {
         submit="Unlock"
         busyLabel="Unlocking…"
         onPhase={onPhase}
+        held={waiting ? `Too many wrong passwords. Try again in ${waitText(left)}.` : undefined}
         onSubmit={async (read) => {
-          await api.unlock(read("password"));
+          try {
+            await api.unlock(read("password"));
+          } catch (e) {
+            // That may have been one wrong password too many.
+            await check().catch(() => {});
+            throw e;
+          }
           await onDone();
         }}
       >
-        <Field label="Master password" name="password" type="password" required autoFocus />
+        <Field label="Master password" name="password" type="password" required autoFocus disabled={waiting} />
       </SecretForm>
     </>
   );

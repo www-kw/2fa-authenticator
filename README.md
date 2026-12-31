@@ -25,9 +25,15 @@ Debug builds use a separate vault if `TWOFA_VAULT_DIR` is set. Without it they o
 
 `%LOCALAPPDATA%\local.twofa.authenticator\vault.2fa`
 
-Beside it, `prefs.json` holds the chosen theme and nothing else, as plain text. The lock screen is drawn before any
-password is entered, so the theme cannot be inside the vault. A missing or damaged `prefs.json` means the dark
-theme. It is not part of a backup.
+Beside it, `prefs.json` holds, as plain text, what has to be known while the vault is locked: the chosen theme, as
+the lock screen is drawn before any password is entered, and the count of wrong passwords with the limit set for
+them. A missing or damaged `prefs.json` means the dark theme and a limit of five. It is not part of a backup.
+
+After that many wrong passwords in a row, the app refuses to look at another for 30 seconds, and each further wrong
+one doubles the wait, up to 15 minutes. Closing the app does not end a wait, and the right password clears the count.
+The limit is in Settings (off, 3, 5 or 10) and can be changed only while the vault is open. This slows down someone
+guessing at the keyboard. It does not protect against someone who can change files on the PC: they could empty
+`prefs.json`, and could as well copy the vault and guess elsewhere, where only the strength of the password counts.
 
 There is no password recovery. Save a backup from Settings > Backup and restore, and keep the file and its password
 somewhere other than this PC.

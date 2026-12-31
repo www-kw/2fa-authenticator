@@ -14,7 +14,8 @@ export function CodeButton({ onCopy, onReveal, ...button }: Props) {
 
   return (
     <button
-      title="Click to copy, double-click to show"
+      data-tip="Click to copy, double-click to show"
+      aria-description="Click to copy, double-click to show"
       {...button}
       onClick={(event) => {
         // 0 is the keyboard, which has no double click to wait for.
